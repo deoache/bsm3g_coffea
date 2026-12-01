@@ -512,7 +512,7 @@ def apply_rochester_corrections_run3(
             muons.eta,
             muons.phi,
             muons.charge,
-            "down",
+            "dn",
             cset,
             nested=True,
         )
@@ -528,7 +528,7 @@ def apply_rochester_corrections_run3(
             muon_ptscalecorr,
             muon_ptcorr,
             muons.eta,
-            "down",
+            "dn",
             cset,
             nested=True,
         )
