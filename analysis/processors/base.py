@@ -69,7 +69,6 @@ class BaseProcessor(processor.ProcessorABC):
 
         # identify data and simulation
         self.is_mc = hasattr(events, "genWeight")
-
         # compute sumw before jet veto for normalization
         self.sumw = ak.sum(events.genWeight) if self.is_mc else len(events)
         if self.is_mc:

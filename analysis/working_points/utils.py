@@ -15,7 +15,7 @@ def get_btag_mask(jets, year, wp):
     # set working points mapping
     wp_map = {"loose": "L", "medium": "M", "tight": "T"}
     # select tagger according to run era
-    tagger = "deepJet" if year.startswith("201") else ("particleNet" if year != "2024" else "UParTAK4")
+    tagger = "deepJet" if year.startswith("201") else ("particleNet" if year not in ["2024", "2025"] else "UParTAK4")
     tagger_map = {
         "deepJet": "deepJet_wp_values",
         "particleNet": "particleNet_wp_values",

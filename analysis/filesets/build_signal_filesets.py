@@ -36,6 +36,7 @@ if __name__ == "__main__":
             "2023preBPix",
             "2023postBPix",
             "2024",
+            "2025",
         ],
     )
     parser.add_argument(
@@ -54,7 +55,7 @@ if __name__ == "__main__":
         if args.year.startswith("202")
         else "Run2"
     )
-    nano_version = "nanov15" if args.year == "2024" else ("nanov9" if run_key == "Run2" else "nanov12")
+    nano_version = "nanov15" if args.year in ["2024", "2025"] else ("nanov9" if run_key == "Run2" else "nanov12")
     datasets_dir = filesets_dir / f"{args.year}_{nano_version}.yaml"
     with open(datasets_dir, "r") as f:
         dataset_configs = yaml.safe_load(f)

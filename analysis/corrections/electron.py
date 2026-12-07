@@ -82,7 +82,8 @@ class ElectronCorrector:
             "2022preEE": "2022Re-recoBCD",
             "2023preBPix": "2023PromptC",
             "2023postBPix": "2023PromptD",
-            "2024": "2024"
+            "2024": "2024",
+            "2025": "2025",
         }
 
     def add_id_weight(self, id_working_point: str) -> None:
@@ -108,7 +109,7 @@ class ElectronCorrector:
 
         # get nominal scale factors
         cset_args = [
-            self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+            self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
             "sf",
             self.id_map[id_working_point],
             electron_eta,
@@ -126,14 +127,14 @@ class ElectronCorrector:
         if self.variation == "nominal":
             # get 'up' and 'down' scale factors
             cset_args_up = [
-                self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+                self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
                 "sfup",
                 self.id_map[id_working_point],
                 electron_eta,
                 electron_pt,
             ]
             cset_args_down = [
-                self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+                self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
                 "sfdown",
                 self.id_map[id_working_point],
                 electron_eta,
@@ -210,7 +211,7 @@ class ElectronCorrector:
 
         # get nominal scale factors
         cset_args = [
-            self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+            self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
             "sf",
             reco,
             electron_eta,
@@ -228,14 +229,14 @@ class ElectronCorrector:
         if self.variation == "nominal":
             # get 'up' and 'down' scale factors
             cset_args_up = [
-                self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+                self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
                 "sfup",
                 reco,
                 electron_eta,
                 electron_pt,
             ]
             cset_args_down = [
-                self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+                self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
                 "sfdown",
                 reco,
                 electron_eta,
@@ -327,7 +328,7 @@ class ElectronCorrector:
                     correction_files["electron_hlt"][self.year]
                 )
                 sf = cset["Electron-HLT-SF"].evaluate(
-                    self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+                    self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
                     "sf",
                     hlt_path_id_map[id_wp],
                     electron_eta,
@@ -356,7 +357,7 @@ class ElectronCorrector:
                     correction_files["electron_hlt"][self.year]
                 )
                 data_eff = cset["Electron-HLT-DataEff"].evaluate(
-                    self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+                    self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
                     "nom",
                     hlt_path_id_map[id_wp],
                     electron_eta,
@@ -374,7 +375,7 @@ class ElectronCorrector:
                 full_data_eff = ak.fill_none(full_data_eff, 1)
 
                 mc_eff = cset["Electron-HLT-McEff"].evaluate(
-                    self.year_map[self.year] if self.year != "2024" else self.year_map[self.year]+"Prompt",
+                    self.year_map[self.year] if self.year not in ["2024", "2025"] else self.year_map[self.year]+"Prompt",
                     "nom",
                     hlt_path_id_map[id_wp],
                     electron_eta,

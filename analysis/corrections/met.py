@@ -79,7 +79,7 @@ def apply_met_phi_corrections(
         met["phi"] = corrected_met_phi
         shifts[0][0]["MET"] = met
 
-    elif year.startswith("202") and year != "2024":
+    elif year.startswith("202") and year not in ["2024","2025"]:
         # prepare common evaluation arguments (excluding pt_phi and variation)
         epoch_str = f"{year[:4] + re.search(r'post(.*)', year).group(1) if 'post' in year else year[:4]}"
 

@@ -121,6 +121,7 @@ def parse_args():
             "2023preBPix",
             "2023postBPix",
             "2024",
+            "2025",
         ],
         help="Dataset year",
     )
@@ -240,7 +241,7 @@ def parse_args():
     return parser.parse_args()
 
 
-def timed_input(prompt, timeout=10, default="y"):
+def timed_input(prompt, timeout=3, default="y"):
     """Read user input with a timeout and return the default if necessary."""
     print(
         f"{prompt} [{default.upper()}/n] (auto-selected in {timeout}s): ",

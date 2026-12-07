@@ -223,7 +223,7 @@ def weight_manager(
                     electron_corrector = ElectronCorrector(
                         events=pruned_ev,
                         weights=weights_container,
-                        year=year,
+                        year=year if year!="2025" else "2024", #UPDATE!
                         variation=variation,
                     )
                     if "id" in weights_config["electron"]:

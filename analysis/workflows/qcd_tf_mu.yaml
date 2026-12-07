@@ -3,9 +3,7 @@ datasets:
     - muon
   mc:
     - dy_inclusive
-    - dy_ht
     - wjets_inclusive
-    - wjets_ht
     - singletop
     - tt
     - diboson
@@ -60,7 +58,6 @@ object_selection:
   dimuons:
     field: select_dimuons_qcd
     cuts:
-      - objects['dimuons'].l1.is_tight & objects['dimuons'].l1.is_matched
       - (objects['dimuons'].p4.mass < 60.0) | (objects['dimuons'].p4.mass > 120.0)
       - np.sqrt(2 * objects['dimuons'].l1.pt * objects['met'].pt * (ak.ones_like(objects['met'].pt) - np.cos(objects['dimuons'].l1.delta_phi(objects['met'])))) > 60
 event_selection:
@@ -73,17 +70,15 @@ event_selection:
     trigger: get_trigger_mask(events, hlt_paths, dataset, year)
     trigger_match: get_trigger_match_mask(events, hlt_paths, year, events.Muon)
     metfilters: get_metfilters_mask(events, year)
-    met_50: objects['met'].pt > 50
-    dy_stitching: get_stitching_mask(events, dataset, 'DY.*inclusive', 70)
-    w_stitching: get_stitching_mask(events, dataset, 'W.*inclusive', 100)
+    met_150: objects['met'].pt > 150
     hemcleaning: get_hemcleaning_mask(events, year)
     two_muon: ak.num(objects['muons']) == 2
     one_dimuon: ak.num(objects['dimuons']) == 1
     electron_veto: ak.num(objects['electrons']) == 0
     tau_veto: ak.num(objects['taus']) == 0
-    subleading_tight_dimuon: ak.sum(objects['dimuons'].l2.is_tight, axis=1) == 1
-    subleading_loose_dimuon: ak.sum(objects['dimuons'].l2.is_loose, axis=1) == 1
-    subleading_loose_not_tight_dimuon: ak.sum(objects['dimuons'].l2.is_loose_not_tight, axis=1) == 1
+    leading_T_subleading_T: (ak.sum(objects['dimuons'].l1.is_tight, axis=1) == 1) & (ak.sum(objects['dimuons'].l1.is_matched, axis=1) == 1) & (ak.sum(objects['dimuons'].l2.is_tight, axis=1) == 1)
+    leading_T_subleading_LnT: (ak.sum(objects['dimuons'].l1.is_tight, axis=1) == 1) & (ak.sum(objects['dimuons'].l1.is_matched, axis=1) == 1) & (ak.sum(objects['dimuons'].l2.is_loose_not_tight, axis=1) == 1)
+    leading_LnT_subleading_LnT: (ak.sum(objects['dimuons'].l1.is_loose_not_tight, axis=1) == 1) & (ak.sum(objects['dimuons'].l2.is_loose_not_tight, axis=1) == 1)
   categories:
     2T:
       - goodvertex
@@ -91,45 +86,39 @@ event_selection:
       - trigger
       - trigger_match
       - metfilters
-      - met_50
-      - dy_stitching
-      - w_stitching
+      - met_150
       - hemcleaning
       - two_muon
       - one_dimuon
       - electron_veto
       - tau_veto
-      - subleading_tight_dimuon
-    1T1L:
-      - goodvertex
-      - lumi
-      - trigger
-      - trigger_match
-      - metfilters
-      - met_50
-      - dy_stitching
-      - w_stitching
-      - hemcleaning
-      - two_muon
-      - one_dimuon
-      - electron_veto
-      - tau_veto
-      - subleading_loose_dimuon
+      - leading_T_subleading_T
     1T1LnT:
       - goodvertex
       - lumi
       - trigger
       - trigger_match
       - metfilters
-      - met_50
-      - dy_stitching
-      - w_stitching
+      - met_150
       - hemcleaning
       - two_muon
       - one_dimuon
       - electron_veto
       - tau_veto
-      - subleading_loose_not_tight_dimuon
+      - leading_T_subleading_LnT
+    2LnT:
+      - goodvertex
+      - lumi
+      - trigger
+      - trigger_match
+      - metfilters
+      - met_150
+      - hemcleaning
+      - two_muon
+      - one_dimuon
+      - electron_veto
+      - tau_veto
+      - leading_LnT_subleading_LnT
 corrections:
   objects:
     - jets
@@ -270,14 +259,6 @@ histogram_config:
         - 800
       label: $m_T(\mu_2, p_T^{\text{miss}})$ [GeV]
       expression: np.sqrt(2 * objects['dimuons'].l2.pt * objects['met'].pt * (ak.ones_like(objects['met'].pt) - np.cos(objects['dimuons'].l2.delta_phi(objects['met']))))
-    leading_muon_is_tight:
-      type: Boolean
-      label: Leading Muon ID
-      expression: objects['dimuons'].l1.is_tight
-    subleading_muon_is_tight:
-      type: Boolean
-      label: Subleading Muon ID
-      expression: objects['dimuons'].l2.is_tight
     leading_muon_is_barrel:
       type: Boolean
       label: Leading Muon is barrel
@@ -293,13 +274,11 @@ histogram_config:
       - leading_muon_pt
       - leading_muon_eta
       - leading_muon_phi
-      - leading_muon_is_tight
       - leading_muon_is_barrel
     subleading_muon:
       - subleading_muon_pt
       - subleading_muon_eta
       - subleading_muon_phi
-      - subleading_muon_is_tight
       - subleading_muon_is_barrel
     transverse_mass:
       - muon_met_mass_leading

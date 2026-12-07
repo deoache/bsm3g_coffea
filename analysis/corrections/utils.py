@@ -44,6 +44,7 @@ pog_years = {
     "2023preBPix": "Run3-23CSep23-Summer23-NanoAODv12",
     "2023postBPix": "Run3-23DSep23-Summer23BPix-NanoAODv12",
     "2024": "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15",
+    "2025": "Run3-25Prompt-Summer24-NanoAODv15",
 }
 
 xpog_years = {
@@ -56,6 +57,7 @@ xpog_years = {
     "2023preBPix": "2023_Summer23",
     "2023postBPix": "2023_Summer23BPix",
     "2024": "2024_Summer24",
+    "2025": "2024_Summer24",
 }
 
 def get_pog_json(json_name: str, year: str) -> str:
@@ -81,12 +83,14 @@ def get_pog_json(json_name: str, year: str) -> str:
             year_plus_prefix = year[:4] + re.search(r"post(.*)", year).group(1) if "post" in year else year[:4]
             return f"{POG_CORRECTION_PATH}/{pog_json[0]}/{pog_years[year]}/latest/met_xyCorrections_{year[:4]}_{year_plus_prefix}.json.gz"
     elif json_name == "pileup":
-        if year != "2024":
+        if year not in ["2024","2025"]:
             return f"{POG_CORRECTION_PATH}/{pog_json[0]}/{pog_years[year]}/latest/{pog_json[1]}"
-        else: # pileup weight json name is different for 2024
+        elif year == "2024": # pileup weight json name is different for 2024 and 2025
             return f"{POG_CORRECTION_PATH}/{pog_json[0]}/{pog_years[year]}/latest/puWeights_CDEFGHI.json.gz"
+        elif year == "2025":
+            return f"{POG_CORRECTION_PATH}/{pog_json[0]}/{pog_years[year]}/latest/puWeights_2025pp_Golden_Summer24_25ns_69200ub.json.gz"
     elif json_name.startswith("electron"):
-        if year != "2024": # EGamma POG has better corretions within xpog integration
+        if year not in ["2024","2025"]: # EGamma POG has better corretions within xpog integration
             return f"{XPOG_CORRECTION_PATH}/{pog_json[0]}/{xpog_years[year]}/{pog_json[1]}"
         else:
             return f"{POG_CORRECTION_PATH}/{pog_json[0]}/{pog_years[year]}/latest/{pog_json[1]}"

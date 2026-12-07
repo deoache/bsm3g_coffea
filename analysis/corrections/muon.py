@@ -304,6 +304,7 @@ class MuonCorrector:
             "2023preBPix": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
             "2023postBPix": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
             "2024": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
+            "2025": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
         }
         if self.variation == "nominal":
             if kind == "single":
