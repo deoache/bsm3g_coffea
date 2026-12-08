@@ -3,6 +3,7 @@ Inspect Condor job outputs, identify missing jobs, analyze recent XRootD
 failures, regenerate input files for missing partitions with partition-specific
 site blacklists, and optionally resubmit missing jobs.
 """
+
 import re
 import sys
 import json
@@ -16,7 +17,6 @@ from datetime import datetime, timedelta
 from analysis.utils import make_output_directory
 from analysis.filesets.xrootd_sites import xroot_to_site
 from analysis.filesets.utils import divide_list
-
 
 ENDPOINT_PATTERN = r"root://[a-zA-Z0-9._-]+(?::\d+)?"
 
@@ -117,6 +117,7 @@ def parse_args():
             "2023preBPix",
             "2023postBPix",
             "2024",
+            "2025",
         ],
         help="Dataset year",
     )
@@ -135,7 +136,7 @@ def parse_args():
     parser.add_argument(
         "--reset",
         action="store_true",
-        help="Delete existing job outputs, logs, and filesets before rerunning",
+        help="Rebuild workflow job configuration and logs; preserve campaign filesets",
     )
     parser.add_argument(
         "-v",
@@ -152,8 +153,9 @@ def parse_args():
     parser.add_argument(
         "-e",
         "--update_executor",
+        "--update-executor",
         action="store_true",
-        help="Update the executor in arguments.json for affected datasets",
+        help="Update the executor and corresponding Condor resources for affected datasets",
     )
 
     parser.add_argument(
@@ -173,6 +175,35 @@ def parse_args():
         default="",
         help="Output directory label",
     )
+    parser.add_argument(
+        "--deep-reset",
+        action="store_true",
+        help="Reset workflow and delete shared campaign filesets and site lists",
+    )
+    parser.add_argument(
+        "--global",
+        dest="use_global",
+        action="store_true",
+        help="Use the CMS global redirector for missing partitions",
+    )
+    discovery_group = parser.add_mutually_exclusive_group()
+
+    discovery_group.add_argument(
+        "--das",
+        dest="discovery",
+        action="store_const",
+        const="das",
+        help="Use dasgoclient for dataset discovery.",
+    )
+    discovery_group.add_argument(
+        "--rucio",
+        dest="discovery",
+        action="store_const",
+        const="rucio",
+        help="Use DataDiscoveryCLI (Rucio) for dataset discovery (Default).",
+    )
+
+    parser.set_defaults(discovery="rucio")
     return parser.parse_args()
 
 
@@ -440,7 +471,7 @@ def get_jobs_info(
 
         jobnum[dataset] = jobnum_path.read_text(encoding="utf-8").splitlines()
 
-        output_files = list((output_dir / dataset).glob(f"*.{output_format}"))
+        output_files = list((output_dir / dataset).glob("*.coffea"))
         jobnum_done[dataset] = [
             path.stem.replace(f"{dataset}_", "") for path in output_files
         ]
@@ -511,10 +542,6 @@ def update_executor_for_dataset(
         return
 
     arguments = json.loads(args_json.read_text(encoding="utf-8"))
-
-    if arguments.get("executor") == executor:
-        print(f"[{dataset}] Executor is already '{executor}'")
-        return
 
     arguments["executor"] = executor
     args_json.write_text(
@@ -958,6 +985,7 @@ def regenerate_non_era_partitions(
                         "--samples",
                         dataset,
                         "--skip_site",
+                        "--rucio",
                     ]
                     if verbose:
                         label = dataset if dataset_mode else f"{dataset}:{partition_id}"
@@ -1042,7 +1070,9 @@ def regenerate_non_era_partitions(
     print(f"Partition regeneration completed: {updated} partition(s) updated.")
 
 
-def regenerate_era_batch(year, fileset_dir, job_dir, era_plans, verbose=False):
+def regenerate_era_batch(
+    year, fileset_dir, job_dir, era_plans, verbose=False, discovery="rucio"
+):
     """Fetch all affected samples once using the shared era blacklist.
 
     Only missing partitions are rewritten; their job IDs and LFNs are preserved.
@@ -1058,10 +1088,11 @@ def regenerate_era_batch(year, fileset_dir, job_dir, era_plans, verbose=False):
     original_fileset = fileset_path.read_bytes() if fileset_path.exists() else None
     updated = 0
     try:
-        print(f"[{year}] Blacklisting: {', '.join(sorted(sites))}")
-        reset_site_blacklist(year)
-        for site in sorted(sites):
-            modify_site_list(year, site, "black")
+        if discovery == "rucio":
+            print(f"[{year}] Blacklisting: {', '.join(sorted(sites))}")
+            reset_site_blacklist(year)
+            for site in sorted(sites):
+                modify_site_list(year, site, "black")
 
         if fileset_path.exists():
             fileset_path.unlink()
@@ -1073,6 +1104,7 @@ def regenerate_era_batch(year, fileset_dir, job_dir, era_plans, verbose=False):
             "--samples",
             *datasets,
             "--skip_site",
+            f"--{discovery}",
         ]
         print(f"[{year}] Running fetch.py once for {len(datasets)} datasets")
         if verbose:
@@ -1243,6 +1275,21 @@ def resubmit_jobs(
             "jobnum.txt",
             "missing.txt",
         )
+        arguments = json.loads(
+            (dataset_dir / "arguments.json").read_text(encoding="utf-8")
+        )
+        executor = arguments["executor"]
+        if executor not in {"futures", "iterative"}:
+            raise ValueError(f"[{dataset}] Invalid executor: {executor}")
+        cpus = 4 if executor == "futures" else 1
+        for key, value in (("request_cpus", cpus), ("request_memory", 3000 * cpus)):
+            submit_text, count = re.subn(
+                rf"(?im)^([ \t]*{key}[ \t]*=[ \t]*)[^\n]*$",
+                lambda match: match.group(1) + str(value),
+                submit_text,
+            )
+            if count != 1:
+                raise ValueError(f"[{dataset}] Expected one {key} in {condor_file}")
         condor_file.write_text(submit_text, encoding="utf-8")
         submit_files.append(condor_file)
 
@@ -1257,15 +1304,16 @@ def resubmit_jobs(
 
 
 def reset_workflow(args, job_dir, log_dir, sites_file, fileset_file):
-    """Remove existing workflow outputs and rerun runner.py."""
+    """Rebuild job configuration and logs; existing analysis outputs are preserved."""
     print("-" * 60)
     print("RESET REQUESTED")
     print("-" * 60)
 
     subprocess.run(["rm", "-rf", str(job_dir)], check=False)
     subprocess.run(["rm", "-rf", str(log_dir)], check=False)
-    subprocess.run(["rm", "-rf", str(sites_file)], check=False)
-    subprocess.run(["rm", "-rf", str(fileset_file)], check=False)
+    if args.deep_reset:
+        sites_file.unlink(missing_ok=True)
+        fileset_file.unlink(missing_ok=True)
 
     reset_cmd = [
         "python3",
@@ -1278,7 +1326,10 @@ def reset_workflow(args, job_dir, log_dir, sites_file, fileset_file):
         args.output_format,
         "--executor",
         args.executor,
+        f"--{args.discovery}",
     ]
+    if args.use_global:
+        reset_cmd.append("--global")
     if args.eos:
         reset_cmd.append("--eos")
     if args.label:
@@ -1289,8 +1340,36 @@ def reset_workflow(args, job_dir, log_dir, sites_file, fileset_file):
     print("Reset complete.\n")
 
 
+def update_partitions_to_global(job_dir, jobnum_missing):
+    """Rewrite only missing partitions, preserving their LFNs and metadata."""
+    for dataset, missing_ids in jobnum_missing.items():
+        if not missing_ids:
+            continue
+        path = job_dir / dataset / "partitions.json"
+        partitions = json.loads(path.read_text(encoding="utf-8"))
+        for pid in missing_ids:
+            for sample in partitions[str(pid)].values():
+                old = sample["files"]
+                new = {
+                    (
+                        "root://cms-xrd-global.cern.ch/" + file_identity(url)
+                        if url.startswith("root://") and "/store/" in url
+                        else url
+                    ): tree
+                    for url, tree in old.items()
+                }
+                if len(new) != len(old):
+                    raise ValueError(
+                        f"[{dataset}:{pid}] Duplicate LFNs after redirector replacement"
+                    )
+                sample["files"] = new
+        path.write_text(json.dumps(partitions, indent=4) + "\n", encoding="utf-8")
+        print(f"[{dataset}] Updated {len(missing_ids)} missing partitions")
+
+
 def main():
     args = parse_args()
+    args.reset = args.reset or args.deep_reset
 
     base_dir = Path.cwd()
     output_dir = make_output_directory(args)
@@ -1347,6 +1426,35 @@ def main():
                 missing_datasets,
                 args.workflow,
                 args.year,
+            )
+        return
+
+    if args.use_global or args.discovery == "das":
+        if args.update_executor:
+            for dataset in missing_datasets:
+                update_executor_for_dataset(job_dir, dataset, executor=args.executor)
+        if args.use_global:
+            if timed_input("Switch missing partitions to the global redirector?") in {
+                "y",
+                "yes",
+            }:
+                update_partitions_to_global(job_dir, jobnum_missing)
+        elif timed_input("Regenerate missing partitions using DAS?") in {"y", "yes"}:
+            plans = {
+                dataset: {"sites": set(), "partition_ids": jobnum_missing[dataset]}
+                for dataset in missing_datasets
+            }
+            regenerate_era_batch(
+                year=args.year,
+                fileset_dir=fileset_dir,
+                job_dir=job_dir,
+                era_plans=plans,
+                verbose=args.verbose,
+                discovery="das",
+            )
+        if timed_input("Resubmit missing jobs now?") in {"y", "yes"}:
+            resubmit_jobs(
+                job_dir, jobnum_missing, missing_datasets, args.workflow, args.year
             )
         return
 

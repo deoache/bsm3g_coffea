@@ -158,7 +158,9 @@ class CoffeaPlotter:
                         )
                         if f"{variation}Up" in histogram_info[key]["variations"]:
                             histogram_info[key]["variations"][f"{variation}Up"] += up
-                            histogram_info[key]["variations"][f"{variation}Down"] += down
+                            histogram_info[key]["variations"][
+                                f"{variation}Down"
+                            ] += down
                         else:
                             histogram_info[key]["variations"][f"{variation}Up"] = up
                             histogram_info[key]["variations"][f"{variation}Down"] = down
@@ -409,27 +411,24 @@ class CoffeaPlotter:
                         label.set_visible(False)
         # add CMS info
         energy = {"run2": "13 TeV", "run3": "13.6 TeV"}
-        run_key = (
-            "run3"
-            if (self.year.startswith("202"))
-            else "run2"
-        )
-                
+        run_key = "run3" if (self.year.startswith("202")) else "run2"
+
         hep.cms.label(
             ax=ax,
             lumi=round(self.luminosities[self.year] * 1e-3, 1),
             com=energy[run_key].split()[0],
             data=True,
-            year=self.year
+            year=self.year,
         )
 
         ax.text(
-            0.1, 1.00,
-            r"$\mathit{Preliminary}$", 
-            verticalalignment="bottom", 
-            horizontalalignment="left", 
-            transform=ax.transAxes, 
-            fontsize=18
+            0.1,
+            1.00,
+            r"$\mathit{Preliminary}$",
+            verticalalignment="bottom",
+            horizontalalignment="left",
+            transform=ax.transAxes,
+            fontsize=18,
         )
 
         # save histograms

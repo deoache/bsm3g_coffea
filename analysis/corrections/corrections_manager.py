@@ -6,7 +6,6 @@ from analysis.corrections import (
     BTagCorrector,
     MuonCorrector,
     ElectronCorrector,
-    MuonHighPtCorrector,
     add_isr_weight,
     add_top_pt_weight,
     add_lhepdf_weight,

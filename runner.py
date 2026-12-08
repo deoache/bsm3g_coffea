@@ -1,11 +1,12 @@
-import json
 import argparse
 import subprocess
 from pathlib import Path
+
 from analysis.filesets.utils import get_datasets_to_run_over, fileset_checker
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+
     parser.add_argument(
         "-w",
         "--workflow",
@@ -31,6 +32,7 @@ if __name__ == "__main__":
             "2023preBPix",
             "2023postBPix",
             "2024",
+            "2025",
         ],
         help="dataset year",
     )
@@ -66,31 +68,58 @@ if __name__ == "__main__":
         help="label for the output directory",
     )
     parser.add_argument(
-        "-m",
-        "--memory",
-        type=str,
-        default="4000",
-        help="Requested memory (in MB) for the condor job",
-    )
-    parser.add_argument(
         "--global",
+        dest="use_global",
         action="store_true",
-        help="send xrd-cms-global partition filesets",
+        help="Use the CMS global redirector for partition filesets",
     )
     parser.add_argument(
         "-e",
         "--executor",
         dest="executor",
         type=str,
+        choices=["futures", "iterative"],
         default="futures",
         help="executor to run the processor",
     )
+
+    # Mutually exclusive dataset discovery methods
+    discovery_group = parser.add_mutually_exclusive_group()
+
+    discovery_group.add_argument(
+        "--das",
+        dest="discovery",
+        action="store_const",
+        const="das",
+        help="Use dasgoclient for dataset discovery.",
+    )
+    discovery_group.add_argument(
+        "--rucio",
+        dest="discovery",
+        action="store_const",
+        const="rucio",
+        help="Use DataDiscoveryCLI (Rucio) for dataset discovery (Default).",
+    )
+
+    parser.set_defaults(discovery="rucio")
     args = parser.parse_args()
 
-    # submit (or prepare) a job for each dataset using the given arguments
-    datasets_to_run = get_datasets_to_run_over(args.workflow, args.year)
-    fileset_checker(datasets_to_run, args.year)
+    # Get the datasets associated with the selected workflow and year
+    datasets_to_run = get_datasets_to_run_over(
+        args.workflow,
+        args.year,
+    )
+
+    # Check and generate missing filesets using the selected discovery method
+    fileset_checker(
+        samples=datasets_to_run,
+        year=args.year,
+        discovery=args.discovery,
+    )
+
+    # Prepare or submit Condor jobs for each dataset
     cmd = ["python3", "submit_condor.py"]
+
     for dataset in datasets_to_run:
         cmd_args = [
             "--workflow",
@@ -103,19 +132,21 @@ if __name__ == "__main__":
             str(args.nfiles),
             "--output_format",
             args.output_format,
-            "--memory",
-            args.memory,
             "--executor",
             args.executor,
+            f"--{args.discovery}",
         ]
+
         if args.submit:
             cmd_args.append("--submit")
+
         if args.eos:
             cmd_args.append("--eos")
+
         if args.label:
-            cmd_args.append("--label")
-            cmd_args.append(args.label)
-        if getattr(args, "global"):
+            cmd_args.extend(["--label", args.label])
+
+        if args.use_global:
             cmd_args.append("--global")
 
-        subprocess.run(cmd + cmd_args)
+        subprocess.run(cmd + cmd_args, check=True)

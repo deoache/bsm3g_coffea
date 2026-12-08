@@ -157,9 +157,7 @@ def trigger_match(leptons: ak.Array, trigobjs: ak.Array, hlt_path: str, year: st
             },
         },
     }
-    run_key = (
-        "Run2" if year in ["2016preVFP", "2016postVFP", "2017", "2018"] else "Run3"
-    )
+    run_key = "Run2" if year.startswith("201") else "Run3"
     pass_pt = match_configs[run_key][hlt_path]["pt"]
     pass_id = match_configs[run_key][hlt_path]["id"]
     pass_filterbit = match_configs[run_key][hlt_path]["filterbit"]

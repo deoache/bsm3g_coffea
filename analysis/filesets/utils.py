@@ -64,7 +64,9 @@ def get_dataset_config(year):
     fileset_path = Path(f"{Path.cwd()}/analysis/filesets")
     run_key = "Run3" if year.startswith("202") else "Run2"
     nano_version = (
-        "nanov15" if year == "2024" else ("nanov9" if run_key == "Run2" else "nanov12")
+        "nanov15"
+        if year in ("2024", "2025")
+        else ("nanov9" if run_key == "Run2" else "nanov12")
     )
     with open(f"{fileset_path}/{aux_year}_{nano_version}.yaml", "r") as f:
         dataset_config = yaml.safe_load(f)
@@ -153,7 +155,11 @@ def get_datasets_to_run_over(workflow: str, year: str):
     return datasets_to_run_over
 
 
-def fileset_checker(samples: list, year: str):
+def fileset_checker(
+    samples: list,
+    year: str,
+    discovery: str = "rucio",
+):
     """check if the fileset for the given year exists, generate it otherwise"""
 
     filesets_path = Path.cwd() / "analysis" / "filesets"
@@ -170,8 +176,20 @@ def fileset_checker(samples: list, year: str):
     if build_input_fileset:
         print("\nBuilding input filesets for:")
         print(yaml.dump(samples, default_flow_style=False, sort_keys=False, indent=2))
-        cmd = f"python3 fetch.py --year {year} --samples {' '.join(samples)}"
-        subprocess.run(cmd, shell=True)
+        if discovery not in ("rucio", "das"):
+            raise ValueError(f"Invalid discovery method: {discovery}")
+
+        cmd = [
+            "python3",
+            "fetch.py",
+            "--year",
+            year,
+            "--samples",
+            *samples,
+            f"--{discovery}",
+        ]
+
+        subprocess.run(cmd, check=True)
 
 
 def get_process_maps(workflow_config, year):
@@ -190,3 +208,32 @@ def get_process_maps(workflow_config, year):
                 process_name_map[sample_process] = sample
                 key_process_map[sample_key] = sample_process
     return sorted(processes), process_name_map, key_process_map
+
+
+def extract_xrootd_errors(error_files: list) -> set[str]:
+    """
+    Extract unique XRootD endpoints from Condor error logs.
+
+    Parameters
+    ----------
+    error_files : list
+        Paths to Condor error log files.
+
+    Returns
+    -------
+    set[str]
+        Unique XRootD endpoints found in the logs.
+    """
+    xrootd_errs = set()
+
+    for error_file in error_files:
+        with open(error_file, "r") as f:
+            err_content = f.read()
+
+        xrootd_matches = re.findall(
+            r"root://[a-zA-Z0-9\-.]+(?::\d+)?",
+            err_content,
+        )
+        xrootd_errs.update(xrootd_matches)
+
+    return xrootd_errs

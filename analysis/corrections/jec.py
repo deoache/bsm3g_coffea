@@ -25,6 +25,7 @@ CAMPAIGNS = {
     "2023preBPix": "Summer23",
     "2023postBPix": "Summer23BPix",
     "2024": "Summer24",
+    "2025": "Prompt25",
 }
 
 
@@ -745,7 +746,7 @@ def apply_jerc_corrections(
 
             # JES/JEC recipe for 2024 (slide 26)
             # https://indico.cern.ch/event/1602054/timetable/?view=standard_inline_minutes#12-jet-performance-in-run-3
-            if year == "2024":
+            if year in ["2024", "2025"]:
                 tmp_pt = copy.copy(JEC_input[2])
                 tmp_pt = np.clip(tmp_pt, 30, None)
                 JEC_input[2] = tmp_pt
@@ -792,7 +793,7 @@ def apply_jerc_corrections(
                 if inp.name.replace("Jet", "").replace("Eta", "eta") == "eta"
             )
             JEC_input_t1_nomu[eta_idx_t1] = np.array(t1j["eta_noMuRaw"])
-            if year == "2024":
+            if year in ["2024", "2025"]:
                 JEC_input_t1_nomu[pt_idx_t1] = np.clip(
                     JEC_input_t1_nomu[pt_idx_t1], 30, None
                 )

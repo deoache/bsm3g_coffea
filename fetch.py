@@ -19,6 +19,7 @@ if __name__ == "__main__":
             "2023preBPix",
             "2023postBPix",
             "2024",
+            "2025",
         ],
     )
     parser.add_argument(
@@ -44,6 +45,25 @@ if __name__ == "__main__":
         action="store_true",
         help="Build signal datasets",
     )
+    # Mutually exclusive dataset discovery methods
+    discovery_group = parser.add_mutually_exclusive_group()
+    discovery_group.add_argument(
+        "--das",
+        dest="discovery",
+        action="store_const",
+        const="das",
+        help="Use dasgoclient for dataset discovery.",
+    )
+
+    discovery_group.add_argument(
+        "--rucio",
+        dest="discovery",
+        action="store_const",
+        const="rucio",
+        help="Use DataDiscoveryCLI (Rucio) for dataset discovery (Default).",
+    )
+
+    parser.set_defaults(discovery="rucio")
     args = parser.parse_args()
 
     try:
@@ -53,18 +73,38 @@ if __name__ == "__main__":
             "VOMS proxy expired or non-existing: please run 'voms-proxy-init --voms cms'"
         )
 
-    if not args.skip_site:
-        # initialize white/black sites
-        cmd = f"python3 analysis/filesets/build_sites.py --year {args.year}"
-        subprocess.run(cmd, shell=True)
+    # Initialize site allowlist/blocklist only when using Rucio
+    if not args.skip_site and args.discovery == "rucio":
+        cmd = [
+            "python3",
+            "analysis/filesets/build_sites.py",
+            "--year",
+            args.year,
+        ]
+        subprocess.run(cmd, check=True)
 
-    # keep container Python isolated from host user-site packages (~/.local),
-    # otherwise dask/distributed versions can be mixed
-    samples_str = " ".join(args.samples) if args.samples else ""
-    cmd = f"python3 analysis/filesets/build_filesets.py --year {args.year} --samples {samples_str}"
-    subprocess.run(cmd, shell=True)
+    # Build input filesets using the selected discovery method
+    cmd = [
+        "python3",
+        "analysis/filesets/build_filesets.py",
+        "--year",
+        args.year,
+        f"--{args.discovery}",
+    ]
 
-    # add signal samples
+    if args.samples:
+        cmd.extend(["--samples", *args.samples])
+
+    subprocess.run(cmd, check=True)
+
+    # Optionally add signal samples
     if args.add_signal:
-        signal_cmd = f"python3 analysis/filesets/build_signal_filesets.py --year {args.year} --site {args.site}"
-        subprocess.run(signal_cmd, shell=True)
+        signal_cmd = [
+            "python3",
+            "analysis/filesets/build_signal_filesets.py",
+            "--year",
+            args.year,
+            "--site",
+            args.site,
+        ]
+        subprocess.run(signal_cmd, check=True)

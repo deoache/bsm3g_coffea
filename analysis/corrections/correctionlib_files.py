@@ -21,6 +21,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/JME/Run3-23CSep23-Summer23-NanoAODv12/latest/jetvetomaps.json.gz",
         "2023postBPix": f"{POG_DIR}/JME/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/jetvetomaps.json.gz",
         "2024": f"{POG_DIR}/JME/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/jetvetomaps.json.gz",
+        "2025": f"{POG_DIR}/JME/Run3-25Prompt-Summer24-NanoAODv15/latest/jetvetomaps.json.gz",
     },
     "btag": {
         "2016preVFP": f"{POG_DIR}/BTV/Run2-2016preVFP-UL-NanoAODv9/latest/btagging.json.gz",
@@ -32,6 +33,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/BTV/Run3-23CSep23-Summer23-NanoAODv12/latest/btagging.json.gz",
         "2023postBPix": f"{POG_DIR}/BTV/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/btagging.json.gz",
         "2024": f"{POG_DIR}/BTV/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/btagging.json.gz",
+        "2025": f"{POG_DIR}/BTV/Run3-25Prompt-Summer24-NanoAODv15/latest/btagging.json.gz",
     },
     "electron_hlt_sf": {
         "2016preVFP": f"{DATA_DIR}/EGamma_HLT_SF_2016preVFP.json.gz",
@@ -57,6 +59,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/EGM/Run3-23CSep23-Summer23-NanoAODv12/latest/electronHlt.json.gz",
         "2023postBPix": f"{POG_DIR}/EGM/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/electronHlt.json.gz",
         "2024": f"{POG_DIR}/EGM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/electronHlt.json.gz",
+        "2025": f"{POG_DIR}/EGM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/electronHlt.json.gz",  # UPDATE!
     },
     "electron": {
         "2016preVFP": f"{POG_DIR}/EGM/Run2-2016preVFP-UL-NanoAODv9/latest/electron.json.gz",
@@ -68,6 +71,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/EGM/Run3-23CSep23-Summer23-NanoAODv12/latest/electron.json.gz",
         "2023postBPix": f"{POG_DIR}/EGM/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/electron.json.gz",
         "2024": f"{POG_DIR}/EGM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/electron.json.gz",
+        "2025": f"{POG_DIR}/EGM/Run3-25Prompt-Summer24-NanoAODv15/latest/electron.json.gz",
     },
     "muon_hlt": {
         "2016preVFP": f"{DATA_DIR}/2016preVFP_Muon_HLT_Eff.json",
@@ -79,6 +83,7 @@ correction_files = {
         "2023preBPix": f"{DATA_DIR}/2023preBPix_Muon_HLT_Eff.json",
         "2023postBPix": f"{DATA_DIR}/2023postBPix_Muon_HLT_Eff.json",
         "2024": f"{DATA_DIR}/2024_Muon_HLT_Eff.json",
+        "2025": f"{DATA_DIR}/2025_Muon_HLT_Eff.json",
     },
     "muon": {
         "2016preVFP": f"{POG_DIR}/MUO/Run2-2016preVFP-UL-NanoAODv9/latest/muon_Z.json.gz",
@@ -90,6 +95,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/MUO/Run3-23CSep23-Summer23-NanoAODv12/latest/muon_Z.json.gz",
         "2023postBPix": f"{POG_DIR}/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/muon_Z.json.gz",
         "2024": f"{POG_DIR}/MUO/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/muon_Z.json.gz",
+        "2025": f"{POG_DIR}/MUO/Run3-25Prompt-Summer24-NanoAODv15/latest/muon_Z.json.gz",
     },
     "pileup": {
         "2016preVFP": f"{POG_DIR}/LUM/Run2-2016preVFP-UL-NanoAODv9/latest/puWeights.json.gz",
@@ -101,6 +107,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/LUM/Run3-23CSep23-Summer23-NanoAODv12/latest/puWeights.json.gz",
         "2023postBPix": f"{POG_DIR}/LUM/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/puWeights.json.gz",
         "2024": f"{POG_DIR}/LUM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/puWeights_CDEFGHI.json.gz",
+        "2025": f"{POG_DIR}/LUM/Run3-25Prompt-Summer24-NanoAODv15/latest/puWeights_2025pp_Golden_Summer24_25ns_69200ub.json.gz",
     },
     "met": {
         "2016postVFP": f"{POG_DIR}/JME/Run2-2016postVFP-UL-NanoAODv9/latest/met.json.gz",
@@ -112,6 +119,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/JME/Run3-23CSep23-Summer23-NanoAODv12/latest/met_xyCorrections_2023_2023.json.gz",
         "2023postBPix": f"{POG_DIR}/JME/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/met_xyCorrections_2023_2023BPix.json.gz",
         "2024": f"{DATA_DIR}/run3_met_xy_corrections.json",  # 2022-2023 preliminary corrections. Update!
+        "2025": f"{DATA_DIR}/run3_met_xy_corrections.json",  # 2022-2023 preliminary corrections. Update!
     },
     "muon_ss": {
         "2022preEE": f"{POG_DIR}/MUO/Run3-22CDSep23-Summer22-NanoAODv12/latest/muon_scalesmearing.json.gz",
@@ -119,6 +127,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/MUO/Run3-23CSep23-Summer23-NanoAODv12/latest/muon_scalesmearing.json.gz",
         "2023postBPix": f"{POG_DIR}/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/muon_scalesmearing.json.gz",
         "2024": f"{POG_DIR}/MUO/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/muon_scalesmearing.json.gz",
+        "2025": f"{POG_DIR}/MUO/Run3-25Prompt-Summer24-NanoAODv15/latest/muon_scalesmearing.json.gz",
     },
     "electron_ss": {
         "2022preEE": f"{POG_DIR}/EGM/Run3-22CDSep23-Summer22-NanoAODv12/latest/electronSS_EtDependent.json.gz",
@@ -126,6 +135,7 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/EGM/Run3-23CSep23-Summer23-NanoAODv12/latest/electronSS_EtDependent.json.gz",
         "2023postBPix": f"{POG_DIR}/EGM/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/electronSS_EtDependent.json.gz",
         "2024": f"{POG_DIR}/EGM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/electronSS_EtDependent.json.gz",
+        "2025": f"{POG_DIR}/EGM/Run3-25Prompt-Summer24-NanoAODv15/latest/electronSS_EtDependent.json.gz",
     },
     "tau": {
         "2016preVFP": f"{POG_DIR}/TAU/Run2-2016preVFP-UL-NanoAODv9/latest/tau.json.gz",
@@ -137,5 +147,6 @@ correction_files = {
         "2023preBPix": f"{POG_DIR}/TAU/Run3-23CSep23-Summer23-NanoAODv12/latest/tau.json.gz",
         "2023postBPix": f"{POG_DIR}/TAU/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/tau.json.gz",
         "2024": f"{POG_DIR}/TAU/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/tau.json.gz",
+        "2025": f"{POG_DIR}/TAU/Run3-25Prompt-Summer24-NanoAODv15/latest/tau.json.gz",
     },
 }

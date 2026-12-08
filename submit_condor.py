@@ -26,7 +26,6 @@ def move_proxy() -> str:
     return x509_path
 
 
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -54,6 +53,7 @@ if __name__ == "__main__":
             "2023preBPix",
             "2023postBPix",
             "2024",
+            "2025",
         ],
         help="dataset year",
     )
@@ -96,29 +96,47 @@ if __name__ == "__main__":
         help="label for the output directory",
     )
     parser.add_argument(
-        "-m",
-        "--memory",
-        type=str,
-        default="4000",
-        help="Requested memory (in MB) for the condor job",
-    )
-    parser.add_argument(
         "--global",
+        dest="use_global",
         action="store_true",
-        help="send xrd-cms-global partition filesets",
+        help="Use the CMS global redirector for partition filesets",
     )
     parser.add_argument(
         "-e",
         "--executor",
         dest="executor",
         type=str,
+        choices=["futures", "iterative"],
         default="futures",
         help="executor to run the processor",
     )
+    # Mutually exclusive dataset discovery methods
+    discovery_group = parser.add_mutually_exclusive_group()
+
+    discovery_group.add_argument(
+        "--das",
+        dest="discovery",
+        action="store_const",
+        const="das",
+        help="Use dasgoclient for dataset discovery.",
+    )
+
+    discovery_group.add_argument(
+        "--rucio",
+        dest="discovery",
+        action="store_const",
+        const="rucio",
+        help="Use DataDiscoveryCLI (Rucio) for dataset discovery (Default).",
+    )
+
+    parser.set_defaults(discovery="rucio")
     args = parser.parse_args()
 
-    
-    """Build condor files. Optionally submit condor job"""
+    # Determine Condor resources based on the selected executor
+    cpus = 4 if args.executor == "futures" else 1
+    memory = 3000 * cpus
+
+    # Build Condor files and optionally submit the jobs
     print(f"Creating {args.workflow}-{args.year}-{args.dataset} condor file")
 
     jobname = f"{args.workflow}_{args.dataset}"
@@ -142,7 +160,11 @@ if __name__ == "__main__":
         log_dir.mkdir(parents=True, exist_ok=True)
 
     # check if the fileset for the given year exists, generate it otherwise
-    fileset_checker(year=args.year, samples=[args.dataset])
+    fileset_checker(
+        year=args.year,
+        samples=[args.dataset],
+        discovery=args.discovery,
+    )
     # save partitions json and jobnums to job directory
     jobnum_list = []
     partition_dataset = {}
@@ -154,6 +176,17 @@ if __name__ == "__main__":
     # extract the dictionary of files {"path.root": "Events"} and the metadata
     files_dict = dataset_data["files"]
     metadata = dataset_data.get("metadata", {})
+    # Optionally use the CMS global redirector
+    if args.use_global:
+        global_redirector = "root://cms-xrd-global.cern.ch//store/"
+        files_dict = {
+            (
+                global_redirector + filename.split("/store/", 1)[1]
+                if filename.startswith("root://") and "/store/" in filename
+                else filename
+            ): tree
+            for filename, tree in files_dict.items()
+        }
 
     # convert the items to a list so we can divide them with divide_list
     file_items = list(files_dict.items())
@@ -171,12 +204,6 @@ if __name__ == "__main__":
 
     with open(f"{partition_file}", "w") as json_file:
         json.dump(partition_dataset, json_file, indent=4)
-
-    if getattr(args, "global"):
-        subprocess.run(
-            f"sed -i -E 's#root://.*/store/#root://cms-xrd-global.cern.ch//store/#g' {partition_file}",
-            shell=True,
-        )
 
     jobnum_file = job_dir / "jobnum.txt"
     with open(f"{jobnum_file}", "w") as f:
@@ -204,9 +231,9 @@ if __name__ == "__main__":
                 "INPUTFILES", f"{partition_file},{jobnum_file},{args_file}"
             )
             line = line.replace("JOBNUM_FILE", str(jobnum_file))
-            line = line.replace("MEMORY", args.memory)
-            line = line.replace("CPUS", "4" if args.executor == "futures" else "1")
+            line = line.replace("MEMORY", str(memory))
+            line = line.replace("CPUS", str(cpus))
             condor_file.write(line)
 
     if args.submit:
-        subprocess.run(["condor_submit", local_condor])
+        subprocess.run(["condor_submit", local_condor], check=True)

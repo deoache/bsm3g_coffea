@@ -19,6 +19,7 @@ from analysis.filesets.utils import (
     get_datasets_map,
 )
 from analysis.workflows.config import WorkflowConfigBuilder
+from analysis.postprocess.condor_accumulator import accumulate_samples
 from analysis.postprocess.coffea_plotter import CoffeaPlotter
 from analysis.postprocess.coffea_postprocessor import get_results_report
 from analysis.postprocess.utils import (
@@ -64,6 +65,7 @@ def parse_arguments():
             "2023preBPix",
             "2023postBPix",
             "2024",
+            "2025",
         ],
         help="Dataset year",
     )
@@ -88,7 +90,7 @@ def parse_arguments():
         choices=["pdf", "png"],
         help="File extension for plots",
     )
-    parser.add_argument("--no_ratio", action="store_true", help="Enable postprocessing")
+    parser.add_argument("--no_ratio", action="store_true", help="Disable ratio plots")
     parser.add_argument(
         "--output_format",
         type=str,
@@ -116,7 +118,15 @@ def parse_arguments():
     parser.add_argument(
         "--kfactor", action="store_true", help="Enable k factor addition to xsec"
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--submit",
+        action="store_true",
+        help="Accumulate samples in parallel using HTCondor",
+    )
+    args = parser.parse_args()
+    if args.submit and (not args.postprocess or args.year in ("2016", "2022", "2023")):
+        parser.error("--submit requires --postprocess and a single campaign")
+    return args
 
 
 def load_year_histograms(year: str, output_dir: Path):
@@ -197,16 +207,11 @@ if __name__ == "__main__":
         # accumulate outputs by sample
         # ---------------------------------------------------
         print_header("Grouping outputs by sample")
-        outputs = {}
-        for sample, coffea_files in grouped_outputs.items():
-            logging.info(f"Processing {sample}")
-            for coffea_file in coffea_files:
-                output = load(coffea_file)
-                if output:
-                    if sample not in outputs:
-                        outputs[sample] = output
-                    else:
-                        outputs[sample] = accumulate([outputs[sample], output])
+        outputs = accumulate_samples(
+            grouped_outputs,
+            output_dir=output_dir,
+            submit=args.submit,
+        )
 
         # ---------------------------------------------------
         # scale histograms and cutflow to lumi-xsec

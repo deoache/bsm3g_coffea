@@ -31,3 +31,8 @@
     - IsoMu24
   SingleEle:
     - Ele30_WPTight_Gsf
+2025:
+  SingleMu:
+    - IsoMu24
+  SingleEle:
+    - Ele30_WPTight_Gsf

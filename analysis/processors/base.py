@@ -23,7 +23,7 @@ from analysis.selections import (
 
 
 def update(events, collections):
-    """Return a copy of the events array with the specified collections replaced"""
+    """Return a copy of the events array with the specified collections replaced."""
     out = events
     for name, value in collections.items():
         out = ak.with_field(out, value, name)
@@ -54,38 +54,56 @@ class BaseProcessor(processor.ProcessorABC):
         self.histograms = HistBuilder(self.workflow_config).build_histogram()
 
     def add_cutflow(self, events, output, selection_manager):
-        for category, category_cuts in self.workflow_config.event_selection[
-            "categories"
-        ].items():
-            output["metadata"].update({category: {"cutflow": {"initial": self.sumw}}})
+        """
+        Store the cumulative nominal cutflow for each analysis category.
+
+        The initial sum of weights is computed before the jet veto,
+        while subsequent entries are computed using the events remaining
+        after the veto.
+
+        For MC, the cutflow is weighted by the generator weights.
+        For data, it corresponds to the number of selected events.
+        """
+
+        categories = self.workflow_config.event_selection["categories"]
+
+        for category, category_cuts in categories.items():
+
+            # Initialize the cutflow with the pre-veto normalization.
+            cutflow = {"initial": self.sumw}
+
+            # Apply the selection requirements cumulatively.
             selections = []
+
             for cut_name in category_cuts:
                 selections.append(cut_name)
-                current_selection = selection_manager.all(*selections)
-                if ak.sum(current_selection) != 0:
-                    sumw_cutflow = (
-                        ak.sum(self.genweight[current_selection])
-                        if self.is_mc
-                        else len(events[current_selection])
-                    )
-                    output["metadata"][category]["cutflow"][cut_name] = sumw_cutflow
 
+                current_selection = selection_manager.all(*selections)
+
+                # Use generator weights from the current event collection
+                # to preserve alignment after the jet veto.
+                if self.is_mc:
+                    sumw_cutflow = ak.sum(events.genWeight[current_selection])
                 else:
-                    output["metadata"][category]["cutflow"][cut_name] = 0
+                    sumw_cutflow = ak.sum(current_selection)
+
+                cutflow[cut_name] = sumw_cutflow
+
+            # Store the nominal cutflow in the category metadata.
+            output["metadata"].setdefault(category, {})
+            output["metadata"][category]["cutflow"] = cutflow
 
     def process(self, events):
         warnings.filterwarnings("ignore", category=RuntimeWarning)
         np.seterr(divide="ignore", invalid="ignore")
 
-        # identify data and simulation
+        # Identify data and simulation.
         self.is_mc = hasattr(events, "genWeight")
 
-        # compute sumw before jet veto for normalization
+        # Compute sumw before the jet veto for normalization.
         self.sumw = ak.sum(events.genWeight) if self.is_mc else len(events)
-        if self.is_mc:
-            self.genweight = events.genWeight
 
-        # apply object corrections, jet veto and prepare systematic variations
+        # Apply object corrections, jet veto and prepare systematic variations.
         vetoed_events, shifts = object_corrector_manager(
             events=events,
             year=self.year,
@@ -93,50 +111,71 @@ class BaseProcessor(processor.ProcessorABC):
             workflow_config=self.workflow_config,
             dataset=events.metadata["dataset"],
         )
+
+        # Process the nominal and systematic object variations.
         return processor.accumulate(
             self.process_shift(update(vetoed_events, collections), shift)
             for collections, shift in shifts
         )
 
     def process_shift(self, events, shift_name):
-        # define variables required by workflow expressions evaluated with eval()
+        # Define variables required by workflow expressions evaluated with eval().
         year = self.year
         dataset = events.metadata["dataset"]
         hlt_paths = self.workflow_config.event_selection["hlt_paths"]
 
-        # initialize output metadata
+        # Initialize output metadata.
         output = {}
         output["metadata"] = {}
-        if shift_name is None:
-            # store the initial sum of weights before object selection
-            output["metadata"].update({"sumw": self.sumw})
 
-        # object selection
+        # Identify the nominal object variation.
+        is_nominal = shift_name is None
+
+        if is_nominal:
+            # Store the initial sum of weights only once per chunk.
+            output["metadata"]["sumw"] = self.sumw
+
+        # Object selection.
         object_selector = ObjectSelector(
             self.workflow_config.object_selection, self.year, self.run
         )
         objects = object_selector.select_objects(events)
 
-        # event selection
+        # Event selection.
         selection_manager = PackedSelection()
         event_selection = self.workflow_config.event_selection
+
         for selection, mask in event_selection["selections"].items():
             selection_manager.add(selection, eval(mask))
 
-        self.add_cutflow(events, output, selection_manager)
-        # histogram filling
+        # Store the cutflow only for the nominal object variation.
+        # This prevents double counting when accumulating systematic shifts.
+        if is_nominal:
+            self.add_cutflow(events, output, selection_manager)
+
+        # Initialize histograms for the current object variation.
         histograms = copy.deepcopy(self.histograms)
+
         for category, category_cuts in event_selection["categories"].items():
+
+            # Get the selection mask for the current category.
             category_mask = selection_manager.all(*category_cuts)
             nevents_after = ak.sum(category_mask)
+
+            # Initialize the nominal weighted yield, including empty categories.
+            if is_nominal:
+                output["metadata"][category]["weighted_final_nevents"] = 0.0
+
             if nevents_after > 0:
-                # select events passing the category requirements
-                # add the selected object collections to events
+
+                # Select events passing the category requirements.
                 pruned_ev = events[category_mask]
+
+                # Add the selected object collections to the pruned events.
                 for obj in objects:
                     pruned_ev[f"selected_{obj}"] = objects[obj][category_mask]
 
-                # compute event weights
+                # Compute event weights for the current variation.
                 weights_container = weight_manager(
                     pruned_ev=pruned_ev,
                     year=year,
@@ -144,32 +183,37 @@ class BaseProcessor(processor.ProcessorABC):
                     category=category,
                     run=self.run,
                     workflow_config=self.workflow_config,
-                    variation="nominal" if shift_name is None else shift_name,
+                    variation="nominal" if is_nominal else shift_name,
                     dataset=dataset,
                 )
-                if shift_name is None:
-                    # save weighted event yield after selection
-                    weighted_final_nevents = ak.sum(weights_container.weight())
-                    output["metadata"][category].update(
-                        {"weighted_final_nevents": weighted_final_nevents}
+
+                # Store the weighted final yield only for the nominal variation.
+                if is_nominal:
+                    output["metadata"][category]["weighted_final_nevents"] = ak.sum(
+                        weights_container.weight()
                     )
 
-                # Evaluate variables required by the histogram layout
+                # Evaluate variables required by the histogram layout.
                 variables_map = {}
                 layout = self.histogram_config.layout
+
                 if layout != "individual":
                     layout_axes = {
                         variable
                         for variables in layout.values()
                         for variable in variables
                     }
+
                 for variable, axis in self.histogram_config.axes.items():
                     if layout != "individual" and variable not in layout_axes:
                         continue
+
                     variables_map[variable] = eval(axis.expression)[category_mask]
 
                 if self.output_format == "coffea":
-                    # fill histograms for the current category and systematic variation
+
+                    # Fill histograms for the current category and
+                    # systematic variation.
                     fill_histograms(
                         histogram_config=self.histogram_config,
                         weights_container=weights_container,
@@ -180,7 +224,10 @@ class BaseProcessor(processor.ProcessorABC):
                         is_mc=self.is_mc,
                         flow=self.histogram_config.flow,
                     )
+
                 elif self.output_format == "parquet":
+
+                    # Save event-level variables and weights.
                     dump_parquet(
                         events=events,
                         weights_container=weights_container,
@@ -191,8 +238,10 @@ class BaseProcessor(processor.ProcessorABC):
                         output_location=self.output_location,
                         shift=shift_name,
                     )
+
         if self.output_format == "coffea":
             output["histograms"] = histograms
+
         return output
 
     def postprocess(self, accumulator):

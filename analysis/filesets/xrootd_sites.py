@@ -1,4 +1,4 @@
-xroot_to_site =  {
+xroot_to_site = {
     "root://lyoeos.in2p3.fr:1094": "T3_FR_IPNL",
     "root://cmseos.fnal.gov": "T3_US_FNALLPC",
     "root://cmsdcadisk.fnal.gov": "T1_US_FNAL_Disk",
@@ -47,4 +47,12 @@ xroot_to_site =  {
     "root://se01.grid.nchc.org.tw": "T2_TW_NCHC",
     "root://xrootd01.jinr-t1.ru:1094": "T1_RU_JINR_Disk",
     "root://xroot01.ncg.ingrid.pt:1094": "T2_PT_NCG_Lisbon",
+    "root://cmseos.fnal.gov:1094": "T3_US_FNALLPC",
+    "root://cmsdcadisk.fnal.gov:1094": "T1_US_FNAL_Disk",
+    "root://eos.cms.rcac.purdue.edu:1094": "T2_US_Purdue",
+    "root://eoscms.cern.ch:1094": "T2_CH_CERN",
+    "root://hactar01.crc.nd.edu:1094": "T3_US_NotreDame",
+    "root://skynet013.crc.nd.edu:1094": "T3_US_NotreDame",
+    "root://cms-se0.kipt.kharkov.ua:1094": "T2_UA_KIPT",
+    "root://se01.grid.nchc.org.tw:1094": "T2_TW_NCHC",
 }

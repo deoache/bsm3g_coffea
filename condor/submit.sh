@@ -1,4 +1,4 @@
-#!/bin/bash -xe
+#!/bin/bash -e
 
 JOBID=$1
 BASEDIR=$2
@@ -15,6 +15,11 @@ export XRD_CONNECTIONRETRY=5
 
 # Print proxy certificate details to verify validity and VOMS attributes
 voms-proxy-info -all -file $X509PATH
+
+# Load the LCG software environment, which provides the Python installation
+# and the packages required to run the analysis.
+LCG_SETUP="/cvmfs/sft.cern.ch/lcg/views/LCG_110/x86_64-el9-gcc13-opt/setup.sh"
+source "$LCG_SETUP"
 
 # Save the current working directory where JSON configuration files are expected to be
 WORKDIR=`pwd`

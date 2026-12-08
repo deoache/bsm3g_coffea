@@ -4,6 +4,7 @@ from analysis.workflows.config import WorkflowConfigBuilder
 
 def write_root(out, save_path, args):
     import uproot
+
     # save metadata
     with open(f"{save_path}.pkl", "wb") as handle:
         pickle.dump(out["metadata"], handle, protocol=pickle.HIGHEST_PROTOCOL)

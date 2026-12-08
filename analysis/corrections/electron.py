@@ -59,7 +59,7 @@ class ElectronCorrector:
             "2023postBPix": "2023",
         }
         self.year_key = year_key_map.get(year, year)
-        self.run_key = "Run3" if self.year_key in ["2022", "2023"] else "Run2"
+        self.run_key = "Run3" if self.year_key.startswith("202") else "Run2"
 
         # set id working points map
         self.id_map = {
@@ -82,7 +82,24 @@ class ElectronCorrector:
             "2022preEE": "2022Re-recoBCD",
             "2023preBPix": "2023PromptC",
             "2023postBPix": "2023PromptD",
+            "2024": "2024Prompt",
+            "2025": "2025Prompt",
         }
+
+    @staticmethod
+    def _evaluate(correction, args, phi=None):
+        """Append phi only when required by the payload signature."""
+        inputs = correction.inputs
+        if len(inputs) == len(args) + 1 and inputs[-1].name.lower() == "phi":
+            if phi is None:
+                raise ValueError(f"Missing phi for {correction.name}")
+            args = [*args, phi]
+        if len(inputs) != len(args):
+            raise ValueError(
+                f"Unexpected input signature for {correction.name}: "
+                f"{[i.name for i in inputs]}"
+            )
+        return correction.evaluate(*args)
 
     def add_id_weight(self, id_working_point: str) -> None:
         """
@@ -113,12 +130,10 @@ class ElectronCorrector:
             electron_eta,
             electron_pt,
         ]
-        if self.year.startswith("2023"):
-            cset_args += [electron_phi]
 
         id_key = "UL-Electron-ID-SF" if self.run_key == "Run2" else "Electron-ID-SF"
         nominal_sf = unflat_sf(
-            self.cset[id_key].evaluate(*cset_args),
+            self._evaluate(self.cset[id_key], cset_args, electron_phi),
             in_electrons_mask,
             self.electrons_counts,
         )
@@ -138,17 +153,14 @@ class ElectronCorrector:
                 electron_eta,
                 electron_pt,
             ]
-            if self.year.startswith("2023"):
-                cset_args_up += [electron_phi]
-                cset_args_down += [electron_phi]
 
             up_sf = unflat_sf(
-                self.cset[id_key].evaluate(*cset_args_up),
+                self._evaluate(self.cset[id_key], cset_args_up, electron_phi),
                 in_electrons_mask,
                 self.electrons_counts,
             )
             down_sf = unflat_sf(
-                self.cset[id_key].evaluate(*cset_args_down),
+                self._evaluate(self.cset[id_key], cset_args_down, electron_phi),
                 in_electrons_mask,
                 self.electrons_counts,
             )
@@ -215,12 +227,10 @@ class ElectronCorrector:
             electron_eta,
             electron_pt,
         ]
-        if self.year.startswith("2023"):
-            cset_args += [electron_phi]
 
         id_key = "UL-Electron-ID-SF" if self.run_key == "Run2" else "Electron-ID-SF"
         nominal_sf = unflat_sf(
-            self.cset[id_key].evaluate(*cset_args),
+            self._evaluate(self.cset[id_key], cset_args, electron_phi),
             in_electrons_mask,
             self.electrons_counts,
         )
@@ -240,17 +250,14 @@ class ElectronCorrector:
                 electron_eta,
                 electron_pt,
             ]
-            if self.year.startswith("2023"):
-                cset_args_up += [electron_phi]
-                cset_args_down += [electron_phi]
 
             up_sf = unflat_sf(
-                self.cset[id_key].evaluate(*cset_args_up),
+                self._evaluate(self.cset[id_key], cset_args_up, electron_phi),
                 in_electrons_mask,
                 self.electrons_counts,
             )
             down_sf = unflat_sf(
-                self.cset[id_key].evaluate(*cset_args_down),
+                self._evaluate(self.cset[id_key], cset_args_down, electron_phi),
                 in_electrons_mask,
                 self.electrons_counts,
             )
@@ -268,173 +275,75 @@ class ElectronCorrector:
             )
 
     def add_hlt_weights(self, id_wp):
-        """
-        Compute electron HLT weights
-        """
-        # get electron correction set
-        assert (
-            id_wp == "wp80iso"
-        ), "there's only available muon trigger SF for 'wp80iso' ID"
+        """Single-electron trigger OR efficiency ratio for each event.
 
-        run2_hlt_paths = {
-            "2016preVFP": "Ele27_WPTight_Gsf_OR_Photon175",
-            "2016postVFP": "Ele27_WPTight_Gsf_OR_Photon175",
-            "2017": "Ele35_WPTight_Gsf_OR_Photon200",
-            "2018": "Ele32_WPTight_Gsf",
-        }
-        hlt_path_id_map = {
-            "wp80iso": "HLT_SF_Ele30_MVAiso80ID",
-            "wp90iso": "HLT_SF_Ele30_MVAiso90ID",
-        }
-        # get electrons within SF binning
+        The 2025 trigger uses the 2024 calibration provisionally.
+        Assumes independent trigger responses for eligible electrons.
+        """
+        allowed = {"Run2": ("wp80iso",), "Run3": ("wp80iso", "loose")}
+        if id_wp not in allowed[self.run_key]:
+            raise ValueError(
+                f"Unsupported electron trigger ID {id_wp} for {self.run_key}"
+            )
+
+        hlt_year = "2024" if self.year == "2025" else self.year
         if self.run_key == "Run3":
-            in_electrons_mask = self.flat_electrons.pt > 25.0
-            in_electrons = self.flat_electrons.mask[in_electrons_mask]
-            # get electrons pT and abseta (replace None values with some 'in-limit' value)
-            electron_pt = ak.fill_none(in_electrons.pt, 25.0)
-            electron_eta = ak.fill_none(in_electrons.eta, 0)
-
-        elif self.run_key == "Run2":
-            pt_limits = {
+            threshold = 25.0  # Preserve existing calibration lower bound.
+            eta = self.flat_electrons.eta
+            wp = {
+                "wp80iso": "HLT_SF_Ele30_MVAiso80ID",
+                "loose": "HLT_SF_Ele30_LooseID",
+            }[id_wp]
+            cset = correctionlib.CorrectionSet.from_file(
+                correction_files["electron_hlt"][hlt_year]
+            )
+            data_corr = cset["Electron-HLT-DataEff"]
+            mc_corr = cset["Electron-HLT-McEff"]
+            prefix = [self.year_map[hlt_year], "nom", wp]
+        else:
+            paths = {
+                "2016preVFP": "Ele27_WPTight_Gsf_OR_Photon175",
+                "2016postVFP": "Ele27_WPTight_Gsf_OR_Photon175",
+                "2017": "Ele35_WPTight_Gsf_OR_Photon200",
+                "2018": "Ele32_WPTight_Gsf",
+            }
+            threshold = {
                 "2016preVFP": 27.0,
                 "2016postVFP": 27.0,
                 "2017": 35.0,
                 "2018": 32.0,
-            }
-            electron_pt_mask = (self.flat_electrons.pt > pt_limits[self.year]) & (
-                self.flat_electrons.pt < 499.9
+            }[hlt_year]
+            eta = self.flat_electrons.eta + self.flat_electrons.deltaEtaSC
+            data_set = correctionlib.CorrectionSet.from_file(
+                correction_files["electron_hlt_dataeff"][hlt_year]
             )
-            eta_mask = (
-                np.abs(self.flat_electrons.eta + self.flat_electrons.deltaEtaSC) < 2.5
+            mc_set = correctionlib.CorrectionSet.from_file(
+                correction_files["electron_hlt_mceff"][hlt_year]
             )
-            in_electrons_mask = electron_pt_mask & eta_mask
-            in_electrons = self.flat_electrons.mask[in_electrons_mask]
+            data_corr = data_set[f"HLT_DataEff_{paths[hlt_year]}_MVAiso80ID"]
+            mc_corr = mc_set[f"HLT_MCEff_{paths[hlt_year]}_MVAiso80ID"]
+            prefix = []
 
-            # get electrons pT and abseta (replace None values with some 'in-limit' value)
-            electron_pt = ak.fill_none(in_electrons.pt, 40)
-            electron_eta = ak.fill_none(
-                self.flat_electrons.eta + self.flat_electrons.deltaEtaSC, 0
-            )
+        pt = self.flat_electrons.pt
+        eligible = (pt > threshold) & (np.abs(eta) < 2.5)
+        # Preserve Run2 upper calibration bound by evaluating at its edge.
+        eval_pt = np.minimum(pt, 499.9) if self.run_key == "Run2" else pt
+        eval_pt = ak.where(eligible, eval_pt, threshold + 1.0)
+        eval_eta = ak.where(eligible, eta, 0.0)
+        eval_phi = ak.where(eligible, self.flat_electrons.phi, 0.0)
 
-        # check whether there are single or double electron events
-        kind = "single" if ak.all(ak.num(self.electrons) == 1) else "double"
-        if kind == "single":
+        def event_eff(correction):
+            eff = self._evaluate(correction, [*prefix, eval_eta, eval_pt], eval_phi)
+            eff = ak.where(eligible, eff, 0.0)
+            if not ak.all(np.isfinite(eff) & (eff >= 0.0) & (eff <= 1.0)):
+                raise ValueError(f"Invalid trigger efficiencies in {correction.name}")
+            return 1.0 - ak.prod(1.0 - ak.unflatten(eff, self.electrons_counts), axis=1)
 
-            if self.run_key == "Run3":
-                cset = correctionlib.CorrectionSet.from_file(
-                    correction_files["electron_hlt"][self.year]
-                )
-                sf = cset["Electron-HLT-SF"].evaluate(
-                    self.year_map[self.year],
-                    "sf",
-                    hlt_path_id_map[id_wp],
-                    electron_eta,
-                    electron_pt,
-                )
-                sf = ak.where(in_electrons_mask, sf, ak.ones_like(sf))
-                sf = ak.fill_none(ak.unflatten(sf, self.electrons_counts), value=1)
-                nominal_sf = ak.firsts(sf)
-
-            elif self.run_key == "Run2":
-                cset = correctionlib.CorrectionSet.from_file(
-                    correction_files["electron_hlt_sf"][self.year]
-                )
-                sf = cset[f"HLT_SF_{run2_hlt_paths[self.year]}_MVAiso80ID"].evaluate(
-                    electron_eta, electron_pt
-                )
-                sf = ak.where(in_electrons_mask, sf, ak.ones_like(sf))
-                sf = ak.fill_none(ak.unflatten(sf, self.electrons_counts), value=1)
-                nominal_sf = ak.firsts(sf)
-
-        elif kind == "double":
-
-            if self.run_key == "Run3":
-                # for double electron events, compute SF from electrons' efficiencies
-                cset = correctionlib.CorrectionSet.from_file(
-                    correction_files["electron_hlt"][self.year]
-                )
-                data_eff = cset["Electron-HLT-DataEff"].evaluate(
-                    self.year_map[self.year],
-                    "nom",
-                    hlt_path_id_map[id_wp],
-                    electron_eta,
-                    electron_pt,
-                )
-                data_eff = ak.where(in_electrons_mask, data_eff, ak.ones_like(data_eff))
-                data_eff = ak.unflatten(data_eff, self.electrons_counts)
-                data_eff_leading = ak.firsts(data_eff)
-                data_eff_subleading = ak.pad_none(data_eff, target=2)[:, 1]
-                full_data_eff = (
-                    data_eff_leading
-                    + data_eff_subleading
-                    - data_eff_leading * data_eff_subleading
-                )
-                full_data_eff = ak.fill_none(full_data_eff, 1)
-
-                mc_eff = cset["Electron-HLT-McEff"].evaluate(
-                    self.year_map[self.year],
-                    "nom",
-                    hlt_path_id_map[id_wp],
-                    electron_eta,
-                    electron_pt,
-                )
-                mc_eff = ak.where(in_electrons_mask, mc_eff, ak.ones_like(mc_eff))
-                mc_eff = ak.unflatten(mc_eff, self.electrons_counts)
-                mc_eff_leading = ak.firsts(mc_eff)
-                mc_eff_subleading = ak.pad_none(mc_eff, target=2)[:, 1]
-                full_mc_eff = (
-                    mc_eff_leading
-                    + mc_eff_subleading
-                    - mc_eff_leading * mc_eff_subleading
-                )
-                full_mc_eff = ak.fill_none(full_mc_eff, 1)
-
-                nominal_sf = full_data_eff / full_mc_eff
-
-            elif self.run_key == "Run2":
-                cset = correctionlib.CorrectionSet.from_file(
-                    correction_files["electron_hlt_dataeff"][self.year]
-                )
-                data_eff = cset[
-                    f"HLT_DataEff_{run2_hlt_paths[self.year]}_MVAiso80ID"
-                ].evaluate(electron_eta, electron_pt)
-                data_eff = ak.where(in_electrons_mask, data_eff, ak.ones_like(data_eff))
-                data_eff = ak.unflatten(data_eff, self.electrons_counts)
-                data_eff_leading = ak.firsts(data_eff)
-                data_eff_subleading = ak.pad_none(data_eff, target=2)[:, 1]
-                full_data_eff = (
-                    data_eff_leading
-                    + data_eff_subleading
-                    - data_eff_leading * data_eff_subleading
-                )
-                full_data_eff = ak.fill_none(full_data_eff, 1)
-
-                cset = correctionlib.CorrectionSet.from_file(
-                    correction_files["electron_hlt_mceff"][self.year]
-                )
-                mc_eff = cset[
-                    f"HLT_MCEff_{run2_hlt_paths[self.year]}_MVAiso80ID"
-                ].evaluate(electron_eta, electron_pt)
-                mc_eff = ak.where(in_electrons_mask, mc_eff, ak.ones_like(mc_eff))
-                mc_eff = ak.unflatten(mc_eff, self.electrons_counts)
-                mc_eff_leading = ak.firsts(mc_eff)
-                mc_eff_subleading = ak.pad_none(mc_eff, target=2)[:, 1]
-                full_mc_eff = (
-                    mc_eff_leading
-                    + mc_eff_subleading
-                    - mc_eff_leading * mc_eff_subleading
-                )
-                full_mc_eff = ak.fill_none(full_mc_eff, 1)
-
-                nominal_sf = full_data_eff / full_mc_eff
-
-        if self.variation == "nominal":
-            self.weights.add(
-                name=f"CMS_eff_e_trigger_{self.year_key}",
-                weight=nominal_sf,
-            )
-        else:
-            self.weights.add(
-                name=f"CMS_eff_e_trigger_{self.year_key}",
-                weight=nominal_sf,
-            )
+        data_eff = ak.to_numpy(event_eff(data_corr))
+        mc_eff = ak.to_numpy(event_eff(mc_corr))
+        if np.any((mc_eff == 0.0) & (data_eff > 0.0)):
+            raise ValueError("Positive data trigger efficiency with zero MC efficiency")
+        nominal_sf = np.divide(
+            data_eff, mc_eff, out=np.ones_like(data_eff), where=mc_eff > 0.0
+        )
+        self.weights.add(name=f"CMS_eff_e_trigger_{self.year_key}", weight=nominal_sf)

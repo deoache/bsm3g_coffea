@@ -61,7 +61,7 @@ event_selection:
     trigger_match: get_trigger_match_mask(events, hlt_paths, year, events.Muon)
     lumi: get_lumi_mask(events, year)
     metfilters: get_metfilters_mask(events, year)
-    dy_stitching: get_stitching_mask(events, dataset, 'DY.*inclusive', 70)
+    dy_stitching: get_stitching_mask(events, dataset, 'DY.*inclusive', 100)
     w_stitching: get_stitching_mask(events, dataset, 'W.*inclusive', 100)
     goodvertex: events.PV.npvsGood > 0
     two_muons: ak.num(objects['muons']) == 2
