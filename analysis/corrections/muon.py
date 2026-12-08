@@ -268,32 +268,43 @@ class MuonCorrector:
 
     def add_triggeriso_weight(self) -> None:
         """
-        add muon Trigger Iso weights for single/double muon events
+        Add isolated muon trigger scale factors.
+
+        Single-muon events:
+            Use the official MUO POG scale factors and uncertainties.
+
+        Double-muon events:
+            Compute the event-level scale factor from the Data and MC
+            trigger efficiencies, assuming independent trigger decisions
+            for the two muons.
+
+            Local efficiency payloads use:
+                - abs(eta) for Run2 and 2022-2023.
+                - signed eta for 2024-2025.
         """
+
         assert (
             self.id_wp == "tight" and self.iso_wp == "tight"
-        ), "there's only available muon trigger SF for 'tight' ID and Iso"
+        ), "Muon trigger SFs are only available for tight ID and Iso"
 
-        kind = "single" if ak.all(ak.num(self.muons) == 1) else "double"
+        # --------------------------------------------------------------
+        # Validate event multiplicity
+        # --------------------------------------------------------------
+        if ak.all(self.muons_counts == 1):
+            kind = "single"
 
-        # get 'in-limits' muons
-        muon_pt_mask = self.flat_muons.pt > (29.0 if self.run_key == "Run2" else 26.0)
-        if kind == "double":
-            upper_limit = 199.99
-            if self.year == "2022preEE":
-                upper_limit = 499.99
-            muon_pt_mask = muon_pt_mask & (self.flat_muons.pt < upper_limit)
+        elif ak.all(self.muons_counts == 2):
+            kind = "double"
 
-        muon_eta_mask = np.abs(self.flat_muons.eta) < 2.399
+        else:
+            raise ValueError(
+                "Muon trigger SFs require exactly one or exactly two "
+                "selected muons per event, with a consistent multiplicity."
+            )
 
-        in_muon_mask = muon_pt_mask & muon_eta_mask
-        in_muons = self.flat_muons.mask[in_muon_mask]
-
-        # get muons transverse momentum and abs pseudorapidity (replace None values with some 'in-limit' value)
-        muon_pt = ak.fill_none(in_muons.pt, 29.0)
-        muon_eta = np.abs(ak.fill_none(in_muons.eta, 0.0))
-
-        # scale factors keys
+        # --------------------------------------------------------------
+        # Trigger correction names
+        # --------------------------------------------------------------
         sfs_keys = {
             "2016preVFP": "NUM_IsoMu24_or_IsoTkMu24_DEN_CutBasedIdTight_and_PFIsoTight",
             "2016postVFP": "NUM_IsoMu24_or_IsoTkMu24_DEN_CutBasedIdTight_and_PFIsoTight",
@@ -304,84 +315,215 @@ class MuonCorrector:
             "2023preBPix": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
             "2023postBPix": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
             "2024": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
+            "2025": "NUM_IsoMu24_DEN_CutBasedIdTight_and_PFIsoTight",
         }
-        if self.variation == "nominal":
-            if kind == "single":
-                # for single muon events, compute SF from POG SF
-                single_sf = self.cset[sfs_keys[self.year]].evaluate(
-                    muon_eta, muon_pt, "nominal"
-                )
-                nominal_sf = unflat_sf(
-                    single_sf,
+
+        correction_name = sfs_keys[self.year]
+        weight_name = f"CMS_eff_m_trigger_{self.year_key}"
+
+        # --------------------------------------------------------------
+        # Identify muons eligible for the trigger.
+        #
+        # Preserve the existing analysis thresholds.
+        # --------------------------------------------------------------
+        pt_threshold = 29.0 if self.run_key == "Run2" else 26.0
+
+        in_muon_mask = (self.flat_muons.pt > pt_threshold) & (
+            np.abs(self.flat_muons.eta) < 2.399
+        )
+
+        in_muon_mask = ak.fill_none(in_muon_mask, False)
+
+        in_muons = self.flat_muons.mask[in_muon_mask]
+
+        # Replace masked inputs with valid dummy values.
+        # Their contributions will be removed after evaluation.
+        muon_pt = ak.fill_none(in_muons.pt, 29.0)
+        muon_eta = ak.fill_none(in_muons.eta, 0.0)
+
+        # --------------------------------------------------------------
+        # Single-muon events: official MUO POG scale factors
+        # --------------------------------------------------------------
+        if kind == "single":
+
+            # Official corrections use absolute pseudorapidity,
+            # preserving the existing implementation.
+            muon_abseta = np.abs(muon_eta)
+
+            correction = self.cset[correction_name]
+
+            nominal_sf = unflat_sf(
+                correction.evaluate(
+                    muon_abseta,
+                    muon_pt,
+                    "nominal",
+                ),
+                in_muon_mask,
+                self.muons_counts,
+            )
+
+            if self.variation == "nominal":
+
+                up_sf = unflat_sf(
+                    correction.evaluate(
+                        muon_abseta,
+                        muon_pt,
+                        "systup",
+                    ),
                     in_muon_mask,
                     self.muons_counts,
                 )
-            if kind == "double":
-                # for double muon events, compute SF from muons' efficiencies
-                double_cset = correctionlib.CorrectionSet.from_file(
-                    correction_files["muon_hlt"][self.year]
+
+                down_sf = unflat_sf(
+                    correction.evaluate(
+                        muon_abseta,
+                        muon_pt,
+                        "systdown",
+                    ),
+                    in_muon_mask,
+                    self.muons_counts,
                 )
 
-                data_eff = double_cset["Muon-HLT-DataEff"].evaluate(
-                    self.variation,
-                    sfs_keys[self.year],
+        # --------------------------------------------------------------
+        # Double-muon events: local trigger efficiency payloads
+        # --------------------------------------------------------------
+        else:
+
+            # The 2024 and 2025 efficiency maps use signed eta.
+            # Earlier campaigns use absolute eta.
+            if self.year not in ("2024", "2025"):
+                muon_eta = np.abs(muon_eta)
+
+            # Preserve the contribution of high-pT muons by evaluating
+            # them inside the last calibrated pT bin.
+            upper_limit = (
+                499.99 if self.year in ("2022preEE", "2024", "2025") else 199.99
+            )
+
+            muon_pt = np.minimum(muon_pt, upper_limit)
+
+            # Load the local trigger efficiency corrections.
+            double_cset = correctionlib.CorrectionSet.from_file(
+                correction_files["muon_hlt"][self.year]
+            )
+
+            def evaluate_efficiency(sample, variation="nominal"):
+                """
+                Evaluate the efficiency or absolute uncertainty
+                for each selected muon and restore event structure.
+                """
+
+                correction = double_cset[f"Muon-HLT-{sample}Eff"]
+
+                values = correction.evaluate(
+                    variation,
+                    correction_name,
                     muon_eta,
                     muon_pt,
                 )
-                data_eff = ak.where(in_muon_mask, data_eff, ak.ones_like(data_eff))
-                data_eff = ak.unflatten(data_eff, self.muons_counts)
-                data_eff_1 = ak.firsts(data_eff)
-                data_eff_2 = ak.pad_none(data_eff, target=2)[:, 1]
-                full_data_eff = data_eff_1 + data_eff_2 - data_eff_1 * data_eff_2
 
-                mc_eff = double_cset["Muon-HLT-McEff"].evaluate(
-                    self.variation,
-                    sfs_keys[self.year],
-                    muon_eta,
-                    muon_pt,
+                # Muons outside the trigger selection must have
+                # zero efficiency and zero uncertainty.
+                values = ak.where(
+                    in_muon_mask,
+                    values,
+                    0.0,
                 )
-                mc_eff = ak.where(in_muon_mask, mc_eff, ak.ones_like(mc_eff))
-                mc_eff = ak.unflatten(mc_eff, self.muons_counts)
-                mc_eff_1 = ak.firsts(mc_eff)
-                mc_eff_2 = ak.pad_none(mc_eff, target=2)[:, 1]
-                full_mc_eff = mc_eff_1 + mc_eff_2 - mc_eff_1 * mc_eff_2
 
-                nominal_sf = full_data_eff / full_mc_eff
+                # Validate the physical range.
+                if ak.any(~np.isfinite(values) | (values < 0.0) | (values > 1.0)):
+                    raise ValueError(
+                        f"Invalid muon trigger {variation} values "
+                        f"for {sample} in {self.year}."
+                    )
 
+                return ak.unflatten(
+                    values,
+                    self.muons_counts,
+                )
+
+            def event_efficiency(efficiencies):
+                """
+                Event efficiency for the logical OR of the
+                single-muon trigger decisions.
+                """
+
+                return 1.0 - ak.prod(
+                    1.0 - efficiencies,
+                    axis=1,
+                )
+
+            def event_scale_factor(data_eff, mc_eff):
+                """
+                Compute the event-level Data/MC efficiency ratio.
+                """
+
+                if ak.any((mc_eff == 0.0) & (data_eff > 0.0)):
+                    raise ValueError(
+                        "Muon trigger efficiency is zero in MC " "but nonzero in Data."
+                    )
+
+                valid_mask = mc_eff > 0.0
+
+                safe_mc_eff = ak.where(
+                    valid_mask,
+                    mc_eff,
+                    1.0,
+                )
+
+                # Preserve the existing unity-weight convention
+                # when both Data and MC efficiencies are zero.
+                return ak.where(
+                    valid_mask,
+                    data_eff / safe_mc_eff,
+                    1.0,
+                )
+
+            # ----------------------------------------------------------
+            # Nominal per-muon efficiencies
+            # ----------------------------------------------------------
+            data_eff = evaluate_efficiency("Data")
+            mc_eff = evaluate_efficiency("Mc")
+
+            # ----------------------------------------------------------
+            # Nominal event-level efficiencies
+            # ----------------------------------------------------------
+            full_data_eff = event_efficiency(data_eff)
+            full_mc_eff = event_efficiency(mc_eff)
+
+            nominal_sf = event_scale_factor(
+                full_data_eff,
+                full_mc_eff,
+            )
+
+            # ----------------------------------------------------------
+            # Trigger efficiency uncertainties
+            #
+            # The corrected payloads now provide valid statistical
+            # and systematic uncertainties.
+            #
+            # Keep neutral variations until the correlation model
+            # has been established and validated.
+            # ----------------------------------------------------------
             if self.variation == "nominal":
-                # get 'up' and 'down' scale factors
-                if kind == "single":
-                    up_sf = self.cset[sfs_keys[self.year]].evaluate(
-                        muon_eta, muon_pt, "systup"
-                    )
-                    up_sf = unflat_sf(
-                        up_sf,
-                        in_muon_mask,
-                        self.muons_counts,
-                    )
-                    down_sf = self.cset[sfs_keys[self.year]].evaluate(
-                        muon_eta, muon_pt, "systdown"
-                    )
-                    down_sf = unflat_sf(
-                        down_sf,
-                        in_muon_mask,
-                        self.muons_counts,
-                    )
-                    self.weights.add(
-                        name=f"CMS_eff_m_trigger_{self.year_key}",
-                        weight=nominal_sf,
-                        weightUp=up_sf,
-                        weightDown=down_sf,
-                    )
-                elif kind == "double":
-                    self.weights.add(
-                        name=f"CMS_eff_m_trigger_{self.year_key}",
-                        weight=nominal_sf,
-                        weightUp=np.ones_like(nominal_sf),
-                        weightDown=np.ones_like(nominal_sf),
-                    )
-            else:
-                self.weights.add(
-                    name=f"CMS_eff_m_trigger_{self.year_key}",
-                    weight=nominal_sf,
-                )
+                up_sf = nominal_sf
+                down_sf = nominal_sf
+
+        # --------------------------------------------------------------
+        # Register event weights
+        # --------------------------------------------------------------
+        if self.variation == "nominal":
+
+            self.weights.add(
+                name=weight_name,
+                weight=nominal_sf,
+                weightUp=up_sf,
+                weightDown=down_sf,
+            )
+
+        else:
+
+            self.weights.add(
+                name=weight_name,
+                weight=nominal_sf,
+            )

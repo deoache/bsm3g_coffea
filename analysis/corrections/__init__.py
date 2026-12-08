@@ -12,7 +12,6 @@ from analysis.corrections.pujetid import add_pujetid_weight
 from analysis.corrections.lhescale import add_scalevar_weight
 from analysis.corrections.met import apply_met_phi_corrections
 from analysis.corrections.top_boost import add_top_boost_weight
-from analysis.corrections.muon_highpt import MuonHighPtCorrector
 from analysis.corrections.l1prefiring import add_l1prefiring_weight
 from analysis.corrections.partonshower import add_partonshower_weight
 from analysis.corrections.electron_ss import apply_electron_ss_corrections

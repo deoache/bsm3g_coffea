@@ -62,8 +62,15 @@ class BTagCorrector:
         self._full_run = full_run
         self._variation = variation
 
-        self._nano_version = "9" if year.startswith("201") else "12"
-        self._tagger = "deepJet" if self._nano_version == "9" else "particleNet"
+        if year.startswith("201"):
+            self._nano_version = "9"
+            self._tagger = "deepJet"
+        elif year in ("2024", "2025"):
+            self._nano_version = "15"
+            self._tagger = "UParTAK4"
+        else:
+            self._nano_version = "12"
+            self._tagger = "particleNet"
 
         # check available btag SFs
         self._working_point_map = {"tight": "T", "medium": "M", "loose": "L"}
@@ -92,7 +99,7 @@ class BTagCorrector:
         if not btag_eff_file.exists():
             raise ValueError(f"There is no b-tagging efficiency file '{btag_eff_name}'")
 
-        # load efficiency lookup table (only for deepJet)
+        # load efficiency lookup table for the selected campaign and workflow
         # efflookup(pt, |eta|, flavor)
         with importlib.resources.path(
             "analysis.data.btag_efficiencies", btag_eff_name
@@ -192,14 +199,29 @@ class BTagCorrector:
                 self._weights.add(
                     name=f"{self.var_naming_map[flavor]}_uncorrelated_{self._year[:4]}",
                     weight=ak.ones_like(btag_weight),
-                    weightUp=btag_weight_up_uncorrelated,
-                    weightDown=btag_weight_down_uncorrelated,
+                    weightUp=self._relative_variation(
+                        btag_weight_up_uncorrelated, btag_weight
+                    ),
+                    weightDown=self._relative_variation(
+                        btag_weight_down_uncorrelated, btag_weight
+                    ),
                 )
         else:
             self._weights.add(
                 name=self.var_naming_map[flavor],
                 weight=btag_weight,
             )
+
+    @staticmethod
+    def _relative_variation(varied, nominal):
+        varied, nominal = ak.to_numpy(varied), ak.to_numpy(nominal)
+        if np.any((nominal == 0.0) & (varied != 0.0)):
+            raise ValueError(
+                "Cannot represent nonzero variation relative to zero nominal b-tag weight"
+            )
+        return np.divide(
+            varied, nominal, out=np.ones_like(varied, dtype=float), where=nominal != 0.0
+        )
 
     def efficiency(self, flavor: str, fill_value=1) -> ak.Array:
         """compute the btagging efficiency for 'njets' jets"""
@@ -243,7 +265,7 @@ class BTagCorrector:
         in_jets = j.mask[in_jet_mask]
 
         # get jet transverse momentum, abs pseudorapidity and hadron flavour (replace None values with some 'in-limit' value)
-        jets_pt = ak.fill_none(in_jets.pt, 0.0)
+        jets_pt = ak.fill_none(in_jets.pt, 30.0)
         jets_eta = ak.fill_none(np.abs(in_jets.eta), 0.0)
         jets_hadron_flavour = ak.fill_none(
             in_jets.hadronFlavour, 5 if flavor == "bc" else 0

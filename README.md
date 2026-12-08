@@ -8,14 +8,15 @@ Python package that uses a columnar framework to process input tree-based [NanoA
 - [Setting up the environment](#Setting-up-the-environment)
 - [Input filesets](#Input-filesets)
 - [Workflows](#Workflows)
-- [Local test](#Local-test)
+- [Local testing](#local-testing)
 - [Submit Condor jobs](#Submit-Condor-jobs)
-- [Postprocessing](#Postprocessing)
+- [Postprocessing](#postprocessing)
+- [Code style](#code-style)
 
 ## Setting up the environment
 
 **1. Log in to lxplus and clone the repository**
-   
+
 If you haven't done so already:
 ```bash
 ssh <your_username>@lxplus.cern.ch
@@ -49,10 +50,13 @@ The environment must be initialized in each new shell session before running the
 
 
 ## Input filesets
- 
 
-For each data-taking year or simulation campaign, the corresponding configuration file in 
-[`analysis/filesets/<year>_<nano version>.yaml`](https://github.com/deoache/bsm3g_coffea/tree/main/analysis/filesets) 
+Supported campaigns: `2016preVFP`, `2016postVFP`, `2017`, `2018`, `2022preEE`, `2022postEE`, `2023preBPix`, `2023postBPix`, `2024`, and `2025`. Run 2 uses NanoAODv9, 2022–2023 use NanoAODv12, and 2024–2025 use NanoAODv15. The 2025 configuration reuses Summer24 MC with the appropriate campaign corrections.
+
+
+
+For each data-taking year or simulation campaign, the corresponding configuration file in
+[`analysis/filesets/<year>_<nano version>.yaml`](analysis/filesets)
 defines the datasets to be processed.
 
 ```yaml
@@ -82,52 +86,61 @@ signal_Wpb_MuNu_M300:
 - **`query`**: CMS DAS path used to locate and fetch the dataset
 - **`xsec`**: Cross section in picobarns (pb). Must be null for real data, and specified for Monte Carlo samples so that event weights can be normalized to luminosity.
 
+- **`kfactor`**: Optional multiplicative correction to the MC cross section, applied during postprocessing only when `--kfactor` is enabled.
+- **`key: null`**: Excludes a dataset from normal workflow selection.
+
+File discovery uses Rucio by default; `--das` selects DAS instead. For example:
+
+```bash
+python3 fetch.py --year 2022preEE --das
+```
+
+The workflows using DY HT stitching select inclusive events with `LHE.HT < 100` GeV and use the enabled HT-binned samples above that boundary. Keep the dataset keys and stitching selections consistent for each campaign.
+
 These fileset definitions are the entry point for the analysis: they control which datasets are included, how they are grouped, and how they are weighted, ensuring a transparent and reproducible workflow across different campaigns.
 
 ## Workflows
 
-A workflow defines the full configuration of an analysis: which datasets are used, how objects and events are selected, which corrections and weights are applied, and which histograms are produced. Workflows are stored as YAML files in the [`analysis/workflows`](https://github.com/deoache/bsm3g_coffea/tree/main/analysis/workflows) directory.
+A workflow defines the full configuration of an analysis: which datasets are used, how objects and events are selected, which corrections and weights are applied, and which histograms are produced. Workflows are stored as YAML files in the [`analysis/workflows`](analysis/workflows) directory.
 
 Each workflow YAML is organized into the following main sections:
 
 - **`datasets`**: which samples to run over (referencing dataset *keys* defined in the filesets)
 - **`object_selection`**: how to build and filter physics objects (muons, electrons, jets, etc.)
 - **`event_selection`**: event-level cuts, triggers, and category definitions
-- **`corrections`**: physics corrections and event weights  
+- **`corrections`**: physics corrections and event weights
 - **`histogram_config`**: definition of output histograms
 
 Together, these sections control the full behavior of the analysis pipeline.
 
-The available workflows are:
+Selected available workflows (see `analysis/workflows/` for the full list):
 
-* [ztomumu](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/ztomumu.yaml)
-* [ztoee](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/ztoee.yaml)
+* [ztomumu](analysis/workflows/ztomumu.yaml)
+* [ztoee](analysis/workflows/ztoee.yaml)
 * W'+b
     * $t\bar{t}$ estimation
-        * [2b1mu](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/2b1mu.yaml)
-        * [2b1e](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/2b1e.yaml)
-        * [1b1mu1e](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/1b1mu1e.yaml)
-        * [1b1e1mu](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/1b1e1mu.yaml)
+        * [2b1mu](analysis/workflows/2b1mu.yaml)
+        * [2b1e](analysis/workflows/2b1e.yaml)
+        * [1b1mu1e](analysis/workflows/1b1mu1e.yaml)
+        * [1b1e1mu](analysis/workflows/1b1e1mu.yaml)
     * QCD estimation
-        * [qcd_mu](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/qcd_mu.yaml)
-        * [qcd_cr1T_mu](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/qcd_cr1T_mu.yaml)
-        * [qcd_cr2T_mu](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/qcd_cr2T_mu.yaml)
-        * [qcd_ele](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/qcd_ele.yaml)
-        * [qcd_cr1T_ele](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/qcd_cr1T_ele.yaml)
-        * [qcd_cr2T_ele](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/qcd_cr2T_ele.yaml)
+        * [qcd_tf_mu](analysis/workflows/qcd_tf_mu.yaml)
+        * [qcd_tf_ele](analysis/workflows/qcd_tf_ele.yaml)
+        * [qcd_mu](analysis/workflows/qcd_mu.yaml)
+        * [qcd_ele](analysis/workflows/qcd_ele.yaml)
 * VBF SUSY
-    * [zplusjets_central](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/zplusjets_central.yaml)
-    * [zplusjets_vbf](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/zplusjets_vbf.yaml)
-    * [wplusjets_central](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/wplusjets_central.yaml)
-    * [wplusjets_vbf](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/wplusjets_vbf.yaml)
+    * [zplusjets_central](analysis/workflows/zplusjets_central.yaml)
+    * [zplusjets_vbf](analysis/workflows/zplusjets_vbf.yaml)
+    * [wplusjets_central](analysis/workflows/wplusjets_central.yaml)
+    * [wplusjets_vbf](analysis/workflows/wplusjets_vbf.yaml)
 
 
 <details>
   <summary><b>Click here to display Workflow documentation</b></summary>
-    
+
 #### `datasets`
 
-This section specifies which datasets will be processed by the workflow. Instead of repeating full dataset definitions, it simply lists the **keys** defined in the fileset YAML files.  
+This section specifies which datasets will be processed by the workflow. Instead of repeating full dataset definitions, it simply lists the **keys** defined in the fileset YAML files.
 
 ```yaml
 datasets:
@@ -150,7 +163,7 @@ datasets:
 
 #### `object_selection`
 
-This section defines how physics objects (muons, electrons, jets, dileptons, etc.) are selected within the workflow.  
+This section defines how physics objects (muons, electrons, jets, dileptons, etc.) are selected within the workflow.
 Each object is built starting from a **NanoAOD collection** or from a **custom selection function**, and then filtered with a set of cuts.
 
 ```yaml
@@ -178,13 +191,13 @@ object_selection:
 ```
 * `field`: Defines the source of the object
     * A NanoAOD field such as `events.Muon`
-    * A custom function such as `select_dimuons`, implemented as a method of the [`ObjectSelector` class](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/selections/object_selections.py)
+    * A custom function such as `select_dimuons`, implemented as a method of the [`ObjectSelector` class](analysis/selections/object_selections.py)
 Each selected object is stored sequentially in the dictionary `objects`, which allows referencing them later (e.g. `objects['dimuons']`)
 
 * `cuts`: A list of object-level requirements. These can be:
     * Direct expressions using NanoAOD fields (`events.Muon.pt > 24`)
     * Conditions based on other selected objects (`objects['dimuons'].z.mass < 120.0`)
-    * A working point function (`working_points.muon_iso(events, 'tight')`), defined in [analysis/working_points/working_points.py](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/working_points/working_points.py)
+    * A working point function (`working_points.muon_iso(events, 'tight')`), defined in [analysis/working_points/working_points.py](analysis/working_points/working_points.py)
 
 * Defining reusable masks with `add_cut`
 
@@ -205,7 +218,7 @@ Each selected object is stored sequentially in the dictionary `objects`, which a
             - objects['muons'].is_relaxed
             - events.Muon.isPFcand | ((events.Muon.highPtId > 0) & (events.Muon.pt > 200))
     zcandidates:
-        field: select_zcandidates 
+        field: select_zcandidates
         add_cut:
           is_ossf:
             - objects['zcandidates'].l1.pdgId == -objects['zcandidates'].l2.pdgId
@@ -224,7 +237,7 @@ Each selected object is stored sequentially in the dictionary `objects`, which a
 
 #### `event_selection`
 
-This section defines **event-level requirements** and how they are grouped into **analysis regions (categories)**.  
+This section defines **event-level requirements** and how they are grouped into **analysis regions (categories)**.
 While `object_selection` filters individual particles, here we decide which *events* are kept for histogramming and further analysis.
 
 
@@ -254,12 +267,12 @@ event_selection:
       - one_dimuon
 ```
 - `hlt_paths`: Maps each dataset key (e.g. muon, electron) to the list of HLT trigger flags relevant for that dataset
-    - Trigger flags are defined in [analysis/selections/trigger_flags.yaml](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/selections/trigger_flags.yaml)
+    - Trigger flags are defined in [analysis/selections/trigger_flags.yaml](analysis/selections/trigger_flags.yaml)
     - For data: only the triggers listed under the corresponding dataset key are applied.
-    - For MC: all triggers across datasets are combined with a logical OR (via [`get_trigger_mask()`](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/selections/trigger.py#L30))
-    - In addition, lepton–trigger object matching is enforced (via [`get_trigger_match_mask()`](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/selections/trigger.py#L63-L186)) to ensure selected leptons are consistent with the fired triggers.
+    - For MC: all triggers across datasets are combined with a logical OR (via [`get_trigger_mask()`](analysis/selections/trigger.py))
+    - In addition, lepton–trigger object matching is enforced (via [`get_trigger_match_mask()`](analysis/selections/trigger.py)) to ensure selected leptons are consistent with the fired triggers.
 
-- `selections`: Defines event-level cuts. Similarly to object selection, you can use any valid expression from a NanoAOD field or a custom event-selection function defined at [`analysis/selections/event_selections.py`](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/selections/event_selections.py)
+- `selections`: Defines event-level cuts. Similarly to object selection, you can use any valid expression from a NanoAOD field or a custom event-selection function defined at [`analysis/selections/event_selections.py`](analysis/selections/event_selections.py)
 
 - `categories`: Named groups of selections that define analysis regions
     - Each category is a list of selection keys.
@@ -269,7 +282,7 @@ event_selection:
 
 #### `corrections`
 
-This section specifies which **object-level corrections** and **event-level weights** should be applied.  
+This section specifies which **object-level corrections** and **event-level weights** should be applied.
 
 ```yaml
 corrections:
@@ -277,7 +290,7 @@ corrections:
     - jets                 # JEC/JER
     - jets_veto            # Jets veto maps
     - muons                # Muon scale and resolution
-    - electrons            # Electron scale and resolution 
+    - electrons            # Electron scale and resolution
     - taus                 # Tau energy scale
     - met                  # MET phi modulation
   apply_obj_syst: true     # Apply object-level systematic variations
@@ -297,10 +310,10 @@ corrections:
 ```
 <br>
 
-- [`apply_obj_syst`](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/processors/base.py#L64): If true, object-level systematic variations (e.g., JEC/JER, MET, tau energy scale, muon rochester corrections) are automatically applied and propagated to downstream event-level calculations.
+- [`apply_obj_syst`](analysis/processors/base.py): If true, object-level systematic variations (e.g., JEC/JER, MET, tau energy scale, muon rochester corrections) are automatically applied and propagated to downstream event-level calculations.
 - Corrections are implemented through a set of utilities managed by two functions:
-    - [`object_corrector_manager`](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/corrections_manager.py#L28): applies object-level corrections (jets scale and smearing corrections, rochester correctiones etc.).  
-    - [`weight_manager`](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/corrections_manager.py#L72): applies event-level weights (pileup, lepton identification efficiencies, etc.).
+    - [`object_corrector_manager`](analysis/corrections/corrections_manager.py): applies object-level corrections (jets scale and smearing corrections, rochester correctiones etc.).
+    - [`weight_manager`](analysis/corrections/corrections_manager.py): applies event-level weights (pileup, lepton identification efficiencies, etc.).
 
 **Note**: Ensure that the working points used for object selection and event-level corrections (ID, isolation, etc.) are consistent!
 
@@ -308,220 +321,39 @@ corrections:
 
 <details>
   <summary><b>Click here to display Corrections documentation</b></summary>
-    
+
 **Object-level corrections**
-Particle kinematics are not perfectly measured, so we apply corrections to bring reconstructed objects closer to their true values
-- **JEC/JER corrections**:
-    - **JEC**:  CMS applies a **factorized sequence of corrections**, where each level addresses a specific effect. Each step rescales the jet four-momentum by a correction factor that depends on variables such as jet $p_T$, $\eta$, pileup density $\rho$, and flavor. The corrections are **applied sequentially in a fixed order**, with the output of one step becoming the input to the next.
-    <p align="left">
-      <img width="600" src="https://i.imgur.com/CkBRbTa.png" />
-    </p>
 
-    
-    In **data**, the mandatory Jet Energy Corrections are L1 + MC-truth + L2L3Residuals. The official CMS corrections are already applied in NanoAOD.
+Correction payload paths are centralized in [`correctionlib_files.py`](analysis/corrections/correctionlib_files.py). Campaign-dependent payloads are read from CVMFS or the local `analysis/data` directory as appropriate.
 
-    In **MC**, the mandatory Jet Energy Corrections are L1 + MC-truth. We must apply the JEC ourselves so that jets are calibrated consistently with data.
-
-    **Note**: Starting Run3, PUPPI jets are the primary jet collection. **PUPPI jets do not need the L1 Pileup corrections**
-
-    - **JER**: Measurements show that the jet energy resolution (spread of reconstructed $p_T$ around the true value) is **worse in data than in simulation**. To account for this, jets in simulation are **smeared** so that their resolution matches the one observed in data.
-    Two main methods are recommended:
-        - **Scaling method**:  If a particle-level (generator) jet can be matched to the reconstructed jet, the corrected jet $p_T$ is rescaled by a factor  $$c_\text{JER} = 1 + (s_\text{JER} - 1)\frac{p_T - p_T^{\text{ptcl}}}{p_T}$$ where $s_\text{JER}$ is the data-to-simulation scale factor.
-        - **Stochastic smearing**:  If no matching generator jet is available, the $p_T$ is randomly fluctuated according to the measured resolution in simulation and the scale factor $s_\text{JER}$.  
-
-        - The **hybrid method** is the CMS recommendation:  
-            - Use the scaling method when a good gen–reco match exists.  
-            - Fall back to stochastic smearing otherwise.
-
-    Since JEC/JER modifies the kinematics of jets, the **MET must be recomputed** accordingly. In our framework the JEC/JER corrections are handled by Coffea’s [`jetmet_tools`]
-
-    ##### Run2 Workflow
-
-    1. Build Jet/MET Factories
-    
-        - Use [`coffea.jetmet_tools`](https://coffea-hep.readthedocs.io/en/v0.7.30/modules/coffea.jetmet_tools.html) (JECStack, CorrectedJetsFactory, CorrectedMETFactory) with text-based JEC/JER files
-    
-        - MC and data have separate sets of files (.jec.txt for JEC, .jr.txt and .jersf.txt for JER). See [here](https://github.com/deoache/bsm3g_coffea/tree/main/analysis/data/JEC)
-    
-        - Factories are serialized using cloudpickle for later application. See [here](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/data/scripts/build_jec.py)
-    
-    2. Apply Corrections
-    
-        - Apply JEC/JER corrections with the pre-built factories. See [here](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/jec.py)
-    
-        - MET is updated to propagate the effect of corrected jets (Propagation to MET is included automatically by CorrectedMETFactory)
-      
-
-    ##### Run3 Workflow
-  - [`jerc_params.yaml`](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/jerc_params.yaml) defines the parameters needed to build the factories (runs per year, jet algorithms, JEC levels for MC and Data, JEC/JER tags and sources of uncertainties)
-  - Apply JEC/JER corrections with the built factories. See [here](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/jerc.py)
-  - **PuppiMET is not updated**: Since the unclustered energy uncertainties in the MET collection switched from cartesian coordinates to ($p_T$, $\phi$) coordinates, the CorrectedMETFactory interface in coffea no longer works 
-    
-        
-    ##### Summary
-    
-    - **JEC**: rescales jet four-momentum to correct detector response.  
-    - **JER**: smears MC jets to match the worse resolution observed in data.  
-    - Both corrections must be applied **before event selection**, and MET must be recomputed after applying them.  
-    - Our workflow follows the [official CMS recommendations from the JME group](https://cms-jerc.web.cern.ch/JEC/)
-
-
-
-<br>
-
-- **[Jet veto maps](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/jetvetomaps.py#L7)**: These are used to identify regions of the detector with anomalous jet activity, based on the **$\phi$-symmetry** of CMS. These regions include:
-    - **Hot zones**: regions with an excess of reconstructed jets.
-    - **Cold zones**: regions with a lack of reconstructed jets.
-  
-    These anomalies can arise from **detector inefficiencies, miscalibrations, or problematic regions** of the calorimeter.
-    
-    **How the correction works:**
-    
-    1. **Loading the veto map**  
-       - Veto maps are provided as JSON files via `correctionlib` and indexed by year.  
-       - Each jet in the event is checked against the map using its $(\eta, \phi)$ coordinates.  
-       - Non-zero map values indicate that the jet falls into a vetoed region.
-    
-    2. **Applying the veto**  
-       - Jets located in vetoed regions are **removed** from the event collection.  
-       - Only jets in "safe" regions (map value = 0) are kept.
-    
-    3. **Propagating to MET**  
-       - Since removing jets changes the momentum balance, the **MET vector** is recalculated.  
-       - The $x$ and $y$ components of MET are adjusted by subtracting the vetoed jets’ momentum contributions.  
-       - MET $p_T$ and $\phi$ are updated accordingly.
-    
-    **Notes:**
-    
-    - The correction is applied **before event selections**, ensuring that jet-related kinematics (jet counts, MET, etc.) are consistent.  
-    - The MET key depends on the year:
-      - Run2 & Run3 early years: `"MET"`
-      - 2022/2023 later years: `"PuppiMET"`
-
-<br>
-
-- **[MET phi modulation](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/met.py#L8)**: The distribution of true MET is independent of $\phi$ because of the rotational symmetry of the collisions around the beam axis. However, we observe that the reconstructed MET does depend on $\phi$. The MET $\phi$ distribution has roughly a sinusoidal curve with the period of $2\pi$. The possible causes of the modulation include anisotropic detector responses, inactive calorimeter cells, the detector misalignment, the displacement of the beam spot. The amplitude of the modulation increases roughly linearly with the number of the pile-up interactions.
-
-    This correction reduces the MET $\phi$ modulation. It is also a mitigation for the pile-up effects. (taken from https://twiki.cern.ch/twiki/bin/view/CMSPublic/WorkBookMetAnalysis#7_7_6_MET_Corrections)
-  
-<br>
-
-- **[Muon corrections (Rochester Corrections)](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/rochester.py)**: The Rochester corrections are applied to reconstructed muons to improve the agreement between **data and simulation** for the muon transverse momentum ($p_T$). They address two main effects:
-    1. **Momentum scale corrections**  
-       - Adjust the measured muon $p_T$ to match the known $Z \to \mu\mu$ mass peak in **data** or simulation.  
-       - Applied to both data and MC.  
-       - Depends on muon properties: $p_T$, $\eta$, $\phi$, and charge.  
-       - Scale corrections are handled via **correctionlib** lookups, which provide parameters for the Rochester scale functions.
-    
-    2. **Momentum resolution (smearing) corrections**  
-       - In MC, the reconstructed muon resolution is generally **better than in data**.  
-       - A smearing is applied to MC muons to reproduce the observed width of the $Z$ peak.  
-       - Two types of smearing are used:
-         - **kSpreadMC**: for MC muons matched to a generator-level particle.  
-         - **kSmearMC**: for unmatched muons, using the number of tracker layers and a random Gaussian factor.
-       - The correction accounts for the number of tracker layers and uses a **Crystall Ball function** to generate random fluctuations consistent with the resolution.
-    
-    3. **Uncertainty propagation**  
-       - Both scale and resolution uncertainties are propagated.  
-       - In Run2, separate **up/down variations** are stored for systematic studies.  
-       - For Run3, uncertainties are applied as variations using the correctionlib parameters.
-    
-    4. **MET propagation**  
-       - Any change in the muon $p_T$ is propagated to the **MET**.  
-       - MET corrections are handled using `corrected_polar_met`, which adjusts the MET vector to account for muon $p_T$ shifts.
-    
-    
-    **Implementation details**:
-    
-    - Run2 uses `RoccoR` text files and the `coffea.lookup_tools.rochester_lookup` class.  
-    - Run3 uses JSON files and `correctionlib`.  
-    - Corrections are applied **before event selection** to ensure kinematic quantities are consistent.  
-    - Original muon and MET $p_T$ values are stored in `Muon.pt_raw` and `MET.pt_raw` for reference.
-
-<br>
-
-- **[Electron Energy Scale and Smearing Corrections (Run 3 only)](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/electron_ss.py)**:
-
-    Electron corrections address the difference between the reconstructed electron energy and the true particle energy.
-    
-    - **Applicability:**  
-      - **Run 3:** Corrections must be explicitly applied.  
-      - **Run 2:** Already included in the NanoAOD; no additional corrections needed.
-
-    - **Problem:**  
-      Detector effects, such as calorimeter response, material interactions, and electronics gain variations, cause reconstructed electron energies to deviate from the true electron energy. These effects depend on the electron’s:
-      - Transverse momentum (pt)
-      - Pseudorapidity (η)
-      - Shower shape (R9)
-      - Supercluster gain (for certain years/runs)
-    
-    - **Correction procedure:**  
-      1. **Scale correction (data):**  
-         - Adjusts the electron energy so that the reconstructed Z boson mass in data matches the known value.
-         - Depends on run number, η, R9, and gain.
-      2. **Smearing (MC):**  
-         - Adds a stochastic component to MC electrons to reproduce the resolution observed in data.
-         - Uses a Gaussian random number multiplied by a pt-dependent smearing factor.
-      3. **Boundary checks:**  
-         - pt values outside `[20, 250] GeV` or NaNs are reset to the original value.
-      4. **MET propagation:**  
-         - Changes in electron pt are propagated to the PuppiMET, ensuring consistent event kinematics.
-    
-    - **Implementation:**  
-      - Corrections are applied using `correctionlib` JSON maps specific to each year and dataset.
-      - Separate evaluators exist for scale (`EGMScale_Compound`) and smearing (`EGMSmearAndSyst`) corrections.
-
-
-<br>
-
-- **[Tau corrections](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/tau_energy.py)**
-
-    Tau energy scale (TES) corrections are applied to genuine tau candidates in simulation to correct their reconstructed energy, momentum, and mass. These corrections ensure that tau kinematics match generator-level expectations and propagate consistently to event-level quantities such as MET. The corrections are applied only to relevant tau candidates:
-
-    - Genuine taus (`genmatch = 5`)
-    - Electrons faking taus (`genmatch = 1`)
-    - Muons faking taus (`genmatch = 2`)
-    - Unmatched jets faking taus (`genmatch = 6`)
-
-    ##### Selection criteria
-    TES corrections are applied only to tau candidates that satisfy the following:
-    - Decay modes:
-        - Single-prong: 0, 1, 2, 10
-        - Three-prong: 11
-    - Optional pseudorapidity range: 0 ≤ |η| < 2.5
-  
-    This ensures that only physically meaningful tau candidates are corrected.
-
-    ##### Application
-    - Preparation of raw tau quantities: Each tau candidate’s original transverse momentum and mass are stored before corrections.
-    - Evaluation of scale factors: scale factors are obtained from the CMS Tau POG JSON files using the tau’s transverse momentum, pseudorapidity, decay mode, and generator-level match. Separate scale factors are available for nominal, up, and down variations to evaluate systematic uncertainties.
-    - Application to tau kinematics: The tau candidate’s pt and mass are updated by multiplying by the scale factor. Both nominal values and systematic variations are stored for later analysis.
-
-    Since the corrections modify tau transverse momentum, the missing transverse energy of the event must also be updated to maintain consistent kinematics.
-
-
-<br>
+- **Jet energy corrections and resolution:** [`jec.py`](analysis/corrections/jec.py) and [`jec_params_correctionlib.yaml`](analysis/corrections/jec_params_correctionlib.yaml) configure JEC/JER using correctionlib payloads. The old serialized factories and text-based JEC payloads are no longer required. Jet corrections are propagated to MET.
+- **Jet veto maps:** [`jetvetomaps.py`](analysis/corrections/jetvetomaps.py) applies campaign-dependent detector veto maps.
+- **Muon momentum:** [`rochester.py`](analysis/corrections/rochester.py) handles Run 2 Rochester corrections and Run 3 momentum scale and resolution corrections.
+- **Electron energy:** [`electron_ss.py`](analysis/corrections/electron_ss.py) handles Run 3 scale and smearing corrections.
+- **Tau energy:** [`tau_energy.py`](analysis/corrections/tau_energy.py) applies the relevant tau energy corrections.
+- **MET:** [`met.py`](analysis/corrections/met.py) handles MET corrections, including phi modulation where supported. The nominal object corrections are propagated to MET; object systematic variations are intended to vary one source at a time around the corrected nominal configuration.
 
 **Event-level corrections**
 
-We use the common json format for scale factors (SFs), hence the requirement to install [correctionlib](https://github.com/cms-nanoAOD/correctionlib). Most of the SFs can be found in the central [POG repository](https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration), synced once a day with CVMFS: `/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration`. A summary of their content can be found [here](https://cms-nanoaod-integration.web.cern.ch/commonJSONSFs/). The SF implemented are:
+The [`weight_manager`](analysis/corrections/corrections_manager.py) applies the weights enabled in the workflow, including generator weights, pileup, prefiring, parton shower, lepton efficiencies, b-tagging and other configured corrections. The correction payloads and working points must match the campaign and object selection.
 
-* [Pileup SFs](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/pileup.py)
-* [Partonshower SFs](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/partonshower.py)
-* [L1Prefiring SFs](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/l1prefiring.py) 
-* [Electron ID, Reconstruction and Trigger* SFs](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/electron.py)
-* [Muon ID, Iso and TriggerIso Sfs](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/muon.py)
-* [Tau ID Sfs](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/tau.py)
-* [PileupJetId SF](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/pujetid.py)
-* [B-tagging](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/corrections/btag.py):
-  b-tagging weights are computed as (see https://twiki.cern.ch/twiki/bin/viewauth/CMS/BTagSFMethods)
+Muon trigger efficiencies for the two-muon case use local correctionlib JSON maps generated from the official ROOT efficiency maps by [`build_muon_trigger_eff.py`](notebooks/build_muon_trigger_eff.py). Electron trigger event efficiencies are combined using the logical OR of eligible leptons. The 2025 electron trigger currently uses the 2024 payload as a provisional fallback. Two-muon trigger systematic variations currently use the nominal weight pending a validated uncertainty prescription.
 
-  $$w = \prod_{i=\text{tagged}} \frac{SF_{i} \cdot \varepsilon_i}{\varepsilon_i} \prod_{j=\text{not tagged}} \frac{1 - SF_{j} \cdot \varepsilon_j}{1-\varepsilon_j} $$
-  
-  where $\varepsilon_i$ is the MC b-tagging efficiency and $\text{SF}$ are the b-tagging scale factors. $\text{SF}_i$ and $\varepsilon_i$ are functions of the jet flavor, jet $p_T$, and jet $\eta$. It's important to notice that the two products are 1. over jets tagged at the respective working point, and 2. over jets not tagged at the respective working point. **This is not to be confused with the flavor of the jets**.
-  
-  We can see, then, that the calculation of these weights require the knowledge of the MC b-tagging efficiencies, which depend on the event kinematics. It's important to emphasize that **the BTV POG only provides the scale factors and it is the analyst responsibility to compute the MC b-tagging efficiencies for each jet flavor in their signal and background MC samples before applying the scale factors**. The calculation of the MC b-tagging efficiencies is describe [here](https://github.com/deoache/bsm3g_coffea/blob/main/notebooks/btag_eff.ipynb), using the outputs from the [btag_eff workflow](https://github.com/deoache/bsm3g_coffea/blob/main/analysis/workflows/btag_eff.yaml)
+ISR reweighting is disabled pending updated payloads.
 
+**B-tagging**
+
+The tagger is DeepJet for Run 2, ParticleNet for 2022–2023 and UParTAK4 for 2024–2025. Working points are read from the campaign-specific BTV correction payloads. The event weight uses the MC tagging efficiencies and scale factors for tagged and untagged jets:
+
+$$w = \prod_{i=\mathrm{tagged}} SF_i \prod_{j=\mathrm{untagged}} \frac{1-SF_j\varepsilon_j}{1-\varepsilon_j}.$$
+
+MC efficiencies must be derived for the relevant workflow, category, working point and campaign before applying these weights. The notebook [`btag_eff.ipynb`](notebooks/btag_eff.ipynb) and the CLI share the implementation in [`btag_eff.py`](notebooks/btag_eff.py).
+
+```bash
+python3 notebooks/btag_eff.py --workflow btag_eff_zplusjets_central --year 2024 --input /path/to/outputs
+```
+
+Use `--help` for the input options. By default the script writes test efficiency payloads; use `--write-production` only after validating the results. Dedicated 2025 efficiency payloads must be validated before production use.
 
 </details>
 
@@ -569,7 +401,7 @@ The configuration consists of several sections:
 | `StrCategory` | String-labeled categories, typically for systematics or selections                              | `categories`, `growth` (optional, default `false`)   |
 
 
-- **Expression**: Each axis must define an `expression` fiekd, which is a Python expression evaluated using `events` or `objects`.
+- **Expression**: Each axis must define an `expression` field, which is a Python expression evaluated using `events` or `objects`.
 - **Layout**: The layout defines how axes are combined into histograms
     - If set to `"individual"`, each axis is turned into a separate 1D histogram.
       - If a dictionary is provided, e.g:
@@ -587,65 +419,115 @@ More info on Hist histograms [here](https://hist.readthedocs.io/en/latest/)
 </details>
 <br>
 
-### Local test
+## Local testing
 
-Local tests can be run using the `tester.ipynb`. There, you can set the workflow, year, dataset, and executor (feel free to add more datasets in case you need to run a particular workflow). This way, you can check that the workflow is running without issues before submitting batch jobs. It also allows you to interact with the output to check that it makes sense and contains the expected information.
-
-To ensure that the notebook uses the same software environment as the analysis, it should be executed with the LCG_110 environment which can be added as a Jupyter kernel by running the following commands in a terminal:
+Use the standalone [`tester.py`](tester.py) from the repository root. It contains a catalog of representative ROOT files and does not require generating a production fileset first. It automatically detects the execution site; use `--site` to override it if necessary. On lxplus, initialize the environment and grid proxy as described above. On Coffea-Casa, use the provided compatible environment.
 
 ```bash
-mkdir -p ~/.local/share/jupyter/kernels/lcg_110
-cat << 'EOF' > ~/.local/share/jupyter/kernels/lcg_110/kernel.json
-{
- "argv": [
-  "/bin/bash",
-  "-c",
-  "source /cvmfs/sft.cern.ch/lcg/views/LCG_110/x86_64-el9-gcc13-opt/setup.sh && exec python3 -m ipykernel_launcher -f {connection_file}"
- ],
- "display_name": "LCG 110 (CVMFS)",
- "language": "python"
-}
-EOF
-```
-After creating the kernel, refresh the available Jupyter kernels in your IDE. If the new kernel is not detected, restart the IDE. The LCG 110 (CVMFS) kernel should then be available for selection in the notebook.
-
-
-### Submit Condor jobs
-
-**Submit all datasets from a workflow**
-
-Use [runner.py](https://github.com/deoache/higgscharm/blob/lxplus/runner.py) to submit jobs for a specific workflow and campaign/year. 
-```bash
-python3 runner.py --workflow <workflow> --year <campaign> --submit --eos
-``` 
-
-You could use [submit_condor.py](https://github.com/deoache/bsm3g_coffea/blob/main/submit_condor.py) to submit jobs for a specific dataset:
-```bash
-python3 submit_condor.py --workflow <workflow> --dataset <dataset> --year <campaign> --submit --eos
+python3 tester.py --help
+python3 tester.py --list-years
+python3 tester.py --year 2022preEE --kind mc --list-datasets
+python3 tester.py --workflow ztomumu --year 2022preEE --kind mc
+python3 tester.py --workflow ztoee --year 2024 --kind data
+python3 tester.py --workflow 2b1mu --year 2022preEE --kind mc --executor futures
+python3 tester.py --workflow ztomumu --year 2022preEE --kind mc --output-format parquet
 ```
 
-**Note**: It's recommended to add the `--eos` flag to save the outputs to your `/eos` area
+| Option | Description |
+| --- | --- |
+| `--workflow`, `--year`, `--kind` | Select workflow, campaign and data or MC. |
+| `--dataset` | Select an exact dataset name from the catalog; defaults to the first available. |
+| `--file` | Override the ROOT input (repeatable); requires `--dataset`. |
+| `--executor` | `iterative` (default) or `futures` (four workers). |
+| `--site` | Automatic detection by default; see `--help` for overrides. |
+| `--output-format` | `coffea` (default) or `parquet`. |
+| `--chunksize` | Target chunk size (default 100000 events). |
+| `--maxchunks` | Default 1; use 0 to process all chunks. |
 
-**Monitor job status**
+The actual chunk size can differ when aligned to ROOT clusters. Tests print metadata, cutflows and histogram information; outputs are kept under `test/tester/`. Select a dataset appropriate to the workflow: the default representative file is not necessarily suitable for every selection. Successful smoke tests do not replace physics validation.
 
-To continuously monitor your Condor jobs:
+## Submit Condor jobs
+
+Run all datasets selected by a workflow:
+
+```bash
+python3 runner.py --workflow ztomumu --year 2022preEE --submit --eos
+```
+
+Run a specific dataset:
+
+```bash
+python3 submit_condor.py --workflow ztomumu --dataset DYJetsToLL_inclusive_50 --year 2022preEE --submit --eos
+```
+
+Use `--das` for DAS discovery or `--rucio` for the default Rucio discovery, `--global` to use the global XRootD redirector, and `--eos` to store outputs on EOS. The executor determines the resource requests automatically: iterative jobs request one CPU and 3000 MB; futures jobs request four CPUs and 12000 MB. Bad files are not silently skipped. The batch wrapper initializes LCG_110.
+
+Use `--help` on `runner.py` and `submit_condor.py` for all options, including the output format and file partitioning.
+
+### Monitor and recover jobs
+
 ```bash
 watch condor_q
+python3 jobs_status.py --workflow ztomumu --year 2022preEE --eos
+python3 jobs_status.py --help
 ```
-To get a summary of missing, failed, or incomplete jobs, and optionally resubmit them, use:
+
+The status script identifies missing outputs and supports resubmission, executor updates and fileset recovery. `--reset` resets job bookkeeping while preserving shared fileset information; `--deep-reset` also removes shared campaign fileset/site information. Check for active jobs and inspect existing outputs before resetting or resubmitting. These operations do not automatically invalidate existing physics outputs.
+
+## Postprocessing
+
+The current [`run_postprocess.py`](run_postprocess.py) postprocesses histogram-based `.coffea` outputs. Parquet production is supported by the processor, but this script does not yet convert event-level Parquet outputs into histograms.
+
+### Local accumulation
+
 ```bash
-python3 jobs_status.py --workflow <workflow> --year <campaign> --eos
+python3 run_postprocess.py --workflow ztomumu --year 2022preEE --postprocess --save --plot --log --eos
 ```
-It can also regenerate filesets and resubmit jobs if needed.
 
+### Parallel accumulation with HTCondor
 
-### Postprocessing
-
-Once the Condor jobs are completed and all outputs are saved under the `outputs/` directory, you can run `run_postprocess.py` to aggregate results, compute cutflows, and generate plots
 ```bash
-python3 run_postprocess.py --workflow <workflow> --year <year> --postprocess --plot --log --eos
-``` 
+python3 run_postprocess.py --workflow ztomumu --year 2022preEE --postprocess --submit --save --plot --log --eos
+```
 
-After running post-processing for the two campaigns of a particular year, you can use the same command (e.g. `--year 2016`) to automatically combine both campaigns and compute joint results and plots.
+`--submit` parallelizes the accumulation of `.coffea` files by dataset using [`condor_accumulator.py`](analysis/postprocess/condor_accumulator.py). The main process waits for the workers, loads the accumulated outputs and performs the usual normalization and plotting. Workers request four CPUs and 12000 MB, and require access to the repository, input/output paths and a valid grid proxy. Intermediate files and logs are stored under `.condor_accumulation/` in the output directory. Failed or unreadable inputs are reported rather than silently discarded. Original input files are retained.
 
-Results will be saved to the same directory as the output files.
+### Normalization and grouping
+
+The postprocessor accumulates each dataset, scales MC histograms and cutflows using its configured cross section and generator sum of weights, and then combines samples by `process`. Data are not luminosity-scaled. With `--save`, individual and grouped histograms are saved for reuse.
+
+$$w = \frac{\mathcal{L}\sigma}{\sum w_{\mathrm{gen}}}.$$
+
+Use `--kfactor` to multiply the configured cross section by the optional dataset k-factor. Datasets without a k-factor retain their original cross section. Cross sections for statistical extensions must be configured consistently with the independent dataset normalization.
+
+### Combine campaigns and plot
+
+First postprocess and save both constituent campaigns. Then run, for example:
+
+```bash
+python3 run_postprocess.py --workflow ztomumu --year 2022 --postprocess --save --plot --log --eos
+```
+
+Combined years `2016`, `2022` and `2023` use the saved campaign results. `--submit` is only available for single campaigns with `--postprocess`. Use the same workflow, output label and k-factor convention across campaigns. Use `--report` for the results report, `--blind` to hide data, `--no_ratio` to disable ratio plots, and `--extension png` for PNG plots (PDF is the default). Results are written to the corresponding output directory.
+
+## Code style
+
+Python code is formatted with [Black](https://github.com/psf/black). From the repository root, install Black in an appropriate Python environment if necessary:
+
+```bash
+python3 -m pip install --user black
+```
+
+Format all tracked Python files, including newly staged scripts, without touching untracked local files:
+
+```bash
+git ls-files -z -- '*.py' | xargs -0 -r python3 -m black
+```
+
+Check formatting without modifying files:
+
+```bash
+git ls-files -z -- '*.py' | xargs -0 -r python3 -m black --check
+```
+
+Review and stage the formatting changes before committing. Do not use a blanket `git add .` if local test outputs or diagnostics are present.

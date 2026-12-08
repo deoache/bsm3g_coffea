@@ -54,7 +54,7 @@ class IntCategoryAxis:
             "growth": self.growth,
         }
 
-        
+
 @dataclass
 class IntegerAxis:
     name: str
@@ -72,6 +72,7 @@ class IntegerAxis:
             "start": self.start,
             "stop": self.stop,
         }
+
 
 @dataclass
 class StrCategoryAxis:
@@ -102,7 +103,7 @@ class BooleanAxis:
     def __post_init__(self):
         self.__dict__["type"] = self.type_
         self.build_args = {"name": self.name, "label": self.label}
-        
+
 
 @dataclass
 class HistogramConfig:
@@ -128,7 +129,7 @@ class HistogramConfig:
                             "bins": 50,
                             "start": -2.5,
                             "stop": 2.5,
-                            "label": "Jet $\eta$",
+                            "label": "Jet $\\eta$",
                             "expresison": "objects['jet_pt'].eta"
                         },
                         "njets": {
@@ -151,6 +152,7 @@ class HistogramConfig:
         flow:
             wether to add the underflow/overflow bins or not
     """
+
     axes: Dict[str, Any]
     layout: Union[str, Dict[str, List[str]]]
     add_weight: bool = True
@@ -192,5 +194,5 @@ class HistogramConfig:
             "add_weight": self.add_weight,
             "axes": self.dict_axes,
             "layout": self.layout,
-            "flow": self.flow
+            "flow": self.flow,
         }

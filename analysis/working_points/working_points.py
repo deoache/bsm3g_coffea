@@ -193,7 +193,7 @@ class WorkingPoints:
         # Run 3 NanoAODs have a bug in jetId
         # Implement fix from:
         # https://twiki.cern.ch/twiki/bin/viewauth/CMS/JetID13p6TeV#nanoAOD_Flags
-        if year == "2024":
+        if year in ["2024", "2025"]:
             # NanoV15
             barrel = (
                 (events.Jet.neHEF < 0.99)

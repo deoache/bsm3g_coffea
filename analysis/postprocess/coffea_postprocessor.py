@@ -33,7 +33,9 @@ def find_kin_and_axis(processed_histograms, name="jet_multiplicity"):
     raise ValueError(f"No histogram with a '{name}' axis found.")
 
 
-def get_results_report(processed_histograms, workflow_config, category, columns_to_drop, blind):
+def get_results_report(
+    processed_histograms, workflow_config, category, columns_to_drop, blind
+):
     kin, aux_var = find_kin_and_axis(processed_histograms)
     nominal = {}
     variations = {}

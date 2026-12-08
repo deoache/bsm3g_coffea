@@ -61,7 +61,7 @@ def mask_energy_corrections(tau, year="2017"):
 
         # Electron fakes (genmatch 1):
         # 2024 JSON does NOT accept dm = 2, whereas 2022/2023 JSONs accept it
-        if year.startswith("2024"):
+        if year in ["2024", "2025"]:
             mask_gm1 = (tau.genPartFlav == 1) & (
                 (tau.decayMode == 0)
                 | (tau.decayMode == 1)

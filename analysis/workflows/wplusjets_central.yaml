@@ -86,7 +86,7 @@ event_selection:
     trigger_match: get_trigger_match_mask(events, hlt_paths, year, events.Muon)
     metfilters: get_metfilters_mask(events, year)
     hemcleaning: get_hemcleaning_mask(events, year)
-    dy_stitching: get_stitching_mask(events, dataset, 'DY.*inclusive', 70)
+    dy_stitching: get_stitching_mask(events, dataset, 'DY.*inclusive', 100)
     w_stitching: get_stitching_mask(events, dataset, 'W.*inclusive', 100)
     met_250: objects['met'].pt > 250
     one_muon: ak.num(objects['muons']) == 1
