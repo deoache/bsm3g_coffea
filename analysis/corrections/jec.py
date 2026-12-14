@@ -1,5 +1,8 @@
 # taken from https://github.com/cms-btv-pog/BTVNanoCommissioning/blob/master/src/BTVNanoCommissioning/utils/correction.py
 import yaml
+import os
+import re
+import warnings
 import copy
 import gzip
 import json
@@ -25,7 +28,6 @@ CAMPAIGNS = {
     "2023preBPix": "Summer23",
     "2023postBPix": "Summer23BPix",
     "2024": "Summer24",
-    "2025": "Prompt25",
 }
 
 
@@ -746,7 +748,7 @@ def apply_jerc_corrections(
 
             # JES/JEC recipe for 2024 (slide 26)
             # https://indico.cern.ch/event/1602054/timetable/?view=standard_inline_minutes#12-jet-performance-in-run-3
-            if year in ["2024", "2025"]:
+            if year == "2024":
                 tmp_pt = copy.copy(JEC_input[2])
                 tmp_pt = np.clip(tmp_pt, 30, None)
                 JEC_input[2] = tmp_pt
@@ -793,7 +795,7 @@ def apply_jerc_corrections(
                 if inp.name.replace("Jet", "").replace("Eta", "eta") == "eta"
             )
             JEC_input_t1_nomu[eta_idx_t1] = np.array(t1j["eta_noMuRaw"])
-            if year in ["2024", "2025"]:
+            if year == "2024":
                 JEC_input_t1_nomu[pt_idx_t1] = np.clip(
                     JEC_input_t1_nomu[pt_idx_t1], 30, None
                 )
@@ -862,6 +864,26 @@ def apply_jerc_corrections(
 
                 ## JES/JEC & JER systematics
                 if systematic != False:
+                    # Validate payloads before computing either direction.
+                    if jes_sources_id not in jes_sources:
+                        raise ValueError(
+                            f"Unknown JES uncertainty prescription: {jes_sources_id}"
+                        )
+                    # Materialize the available correction names as a Python set
+                    # to avoid correctionlib lookups for nonexistent keys.
+                    available_corrections = set(correct_map["JME"].keys())
+
+                    missing = sorted(
+                        source
+                        for source in jes_sources[jes_sources_id]
+                        if f"{jecname}_{source}_{jet_algo}" not in available_corrections
+                    )
+                    if missing:
+                        raise RuntimeError(
+                            f"Missing JES correction payloads for {dataset} ({year}), "
+                            f"prescription={jes_sources_id}: {missing}"
+                        )
+
                     unc_jets, unc_met = {}, {}
                     for var in ["up", "down"]:
                         fac = 1.0 if var == "up" else -1.0
@@ -870,22 +892,13 @@ def apply_jerc_corrections(
                         j["pt"] = j["pt_JECnom"]
                         j["mass"] = j["mass_JECnom"]
                         jer_smear_var = get_JER(correct_map, jername, j, var, jet_algo)
-                        j[f"pt_JECnom_JER{var}"] = ak.values_astype(
-                            j["pt_JECnom"] * jer_smear_var,
-                            np.float32,
-                        )
-                        j[f"mass_JECnom_JER{var}"] = ak.values_astype(
-                            j["mass_JECnom"] * jer_smear_var,
-                            np.float32,
-                        )
+                        j[f"pt_JECnom_JER{var}"] = j["pt_JECnom"] * jer_smear_var
+                        j[f"mass_JECnom_JER{var}"] = j["mass_JECnom"] * jer_smear_var
                         t1j["pt"] = t1j["pt_JECnom"]
                         jer_smear_var_t1 = get_JER(
                             correct_map, jername, t1j, var, jet_algo
                         )
-                        t1j[f"pt_JECnom_JER{var}"] = ak.values_astype(
-                            t1j["pt_JECnom"] * jer_smear_var_t1,
-                            np.float32,
-                        )
+                        t1j[f"pt_JECnom_JER{var}"] = t1j["pt_JECnom"] * jer_smear_var_t1
                         t1j["pt"] = t1j[f"pt_JECnom_JER{var}"]
                         _t1jets_var = ak.unflatten(t1j, nt1j)
                         _t1jets_var["pt_noMuL1"] = ak.unflatten(t1j["pt_noMuL1"], nt1j)
@@ -921,10 +934,14 @@ def apply_jerc_corrections(
                                     _t1jets_var[f"pt_JECnom_JER{var}"],
                                     _t1jets_var["pt_JECnom_JERnom"],
                                 )
-                                _t1jets_var["pt"] = np.where(
+                                # Use the full varied pT for each independent eta
+                                # bin, not the already masked previous bin.
+                                _t1jets_var["pt_noMu_fullcorr"] = ak.where(
                                     (np.abs(_t1jets_var["eta"]) >= jer_bin_low)
                                     & (np.abs(_t1jets_var["eta"]) < jer_bin_high),
-                                    _t1jets_var["pt_noMu_fullcorr"],
+                                    ak.unflatten(
+                                        t1j["pt_noMu_JEC"] * jer_smear_var_t1, nt1j
+                                    ),
                                     t1jets["pt_noMu_fullcorr"],
                                 )
                                 (
@@ -941,33 +958,21 @@ def apply_jerc_corrections(
                                     nocorrjet
                                 )
                                 unc_jets[f"JER{jer_bin_name}{var}"]["pt"] = (
-                                    ak.values_astype(
-                                        ak.unflatten(jer_shifted_pt, nj),
-                                        np.float32,
-                                    )
+                                    ak.unflatten(jer_shifted_pt, nj)
                                 )
                                 unc_jets[f"JER{jer_bin_name}{var}"]["mass"] = (
-                                    ak.values_astype(
-                                        ak.unflatten(jer_shifted_mass, nj),
-                                        np.float32,
-                                    )
+                                    ak.unflatten(jer_shifted_mass, nj)
                                 )
 
                                 unc_met[f"JER{jer_bin_name}{var}"] = copy.copy(
                                     nocorrmet
                                 )
-                                unc_met[f"JER{jer_bin_name}{var}"]["pt"] = (
-                                    ak.values_astype(
-                                        met_pt_JECnom_JERvar,
-                                        np.float32,
-                                    )
-                                )
-                                unc_met[f"JER{jer_bin_name}{var}"]["phi"] = (
-                                    ak.values_astype(
-                                        met_phi_JECnom_JERvar,
-                                        np.float32,
-                                    )
-                                )
+                                unc_met[f"JER{jer_bin_name}{var}"][
+                                    "pt"
+                                ] = met_pt_JECnom_JERvar
+                                unc_met[f"JER{jer_bin_name}{var}"][
+                                    "phi"
+                                ] = met_phi_JECnom_JERvar
 
                         ## unclustered MET uncertainty
                         if var == "up":
@@ -995,104 +1000,49 @@ def apply_jerc_corrections(
                                 jesuncmap = correct_map["JME"][
                                     f"{jecname}_{jes_syst}_{jet_algo}"
                                 ]
-
-                                jesunc = jesuncmap.evaluate(j.eta, j.pt_JECnom)
-                                jesunc_t1 = jesuncmap.evaluate(t1j.eta, t1j.pt_JECnom)
-
-                                ## apply shift up/down to JES/JEC
-                                j[f"pt_JEC{jes_syst}{var}"] = ak.values_astype(
-                                    j["pt_JECnom"] * (1 + fac * jesunc),
-                                    np.float32,
+                                jes_factor = 1.0 + fac * jesuncmap.evaluate(
+                                    j.eta, j.pt_JECnom
                                 )
-                                j[f"mass_JEC{jes_syst}{var}"] = ak.values_astype(
-                                    j["mass_JECnom"] * (1 + fac * jesunc),
-                                    np.float32,
-                                )
-                                t1j[f"pt_JEC{jes_syst}{var}"] = ak.values_astype(
-                                    t1j["pt_JECnom"] * (1 + fac * jesunc_t1),
-                                    np.float32,
+                                jes_factor_t1 = 1.0 + fac * jesuncmap.evaluate(
+                                    t1j.eta, t1j.pt_JECnom
                                 )
 
-                                ## apply nominal JER to up/down JES/JEC
-                                j["pt"] = j[f"pt_JEC{jes_syst}{var}"]
-                                j["mass"] = j[f"mass_JEC{jes_syst}{var}"]
-                                jer_smear_nom = get_JER(
-                                    correct_map, jername, j, "nom", jet_algo
+                                # Keep nominal JER smearing fixed for JES shifts.
+                                # JetPt enters the JERSmear hashprng; reevaluating
+                                # at shifted pT would change the random draw.
+                                # Preserve nominal precision, including for zero
+                                # JES uncertainties.
+                                unc_jets[f"JES_{jes_syst}{var}"] = copy.copy(nocorrjet)
+                                unc_jets[f"JES_{jes_syst}{var}"]["pt"] = ak.unflatten(
+                                    j["pt_JECnom_JERnom"] * jes_factor, nj
                                 )
-                                j[f"pt_JEC{jes_syst}{var}_JERnom"] = ak.values_astype(
-                                    j[f"pt_JEC{jes_syst}{var}"] * jer_smear_nom,
-                                    np.float32,
+                                unc_jets[f"JES_{jes_syst}{var}"]["mass"] = ak.unflatten(
+                                    j["mass_JECnom_JERnom"] * jes_factor, nj
                                 )
-                                j[f"mass_JEC{jes_syst}{var}_JERnom"] = ak.values_astype(
-                                    j[f"mass_JEC{jes_syst}{var}"] * jer_smear_nom,
-                                    np.float32,
+
+                                # Apply the same JES factor to the nominal Type-1
+                                # jet pT and muon-subtracted full correction.
+                                # Keep the L1 reference and nominal JER unchanged.
+                                _t1jets_jesvar = copy.copy(t1jets)
+                                _t1jets_jesvar["pt"] = ak.unflatten(
+                                    t1j["pt_JECnom_JERnom"] * jes_factor_t1, nt1j
                                 )
-                                t1j["pt"] = t1j[f"pt_JEC{jes_syst}{var}"]
-                                jer_smear_nom_t1 = get_JER(
-                                    correct_map, jername, t1j, "nom", jet_algo
-                                )
-                                t1j[f"pt_JEC{jes_syst}{var}_JERnom"] = ak.values_astype(
-                                    t1j[f"pt_JEC{jes_syst}{var}"] * jer_smear_nom_t1,
-                                    np.float32,
-                                )
-                                t1j["pt"] = t1j[f"pt_JEC{jes_syst}{var}_JERnom"]
-                                _t1jets_jesvar = ak.unflatten(t1j, nt1j)
-                                _t1jets_jesvar["pt_noMuL1"] = ak.unflatten(
-                                    t1j["pt_noMuL1"], nt1j
-                                )
-                                _t1jets_jesvar["phi_noMuRaw"] = ak.unflatten(
-                                    t1j["phi_noMuRaw"], nt1j
-                                )
-                                # JES syst factor = (1 + fac*jesunc), applied to
-                                # both the nominal JEC and the muon-subtracted JEC
-                                _t1jets_jesvar["pt_noMu_fullcorr"] = ak.unflatten(
-                                    t1j["pt_noMu_JEC"]
-                                    * (1 + fac * jesunc_t1)
-                                    * jer_smear_nom_t1,
-                                    nt1j,
-                                )
+                                _t1jets_jesvar["pt_noMu_fullcorr"] = t1jets[
+                                    "pt_noMu_fullcorr"
+                                ] * ak.unflatten(jes_factor_t1, nt1j)
                                 (
                                     met_pt_JECvar_JERnom,
                                     met_phi_JECvar_JERnom,
                                 ) = calc_T1_MET(
-                                    met_raw,
-                                    met_nano,
-                                    _t1jets_jesvar,
-                                    campaign,
+                                    met_raw, met_nano, _t1jets_jesvar, campaign
                                 )
-
-                                ## JES/JEC uncertainty
-                                unc_jets[f"JES_{jes_syst}{var}"] = copy.copy(nocorrjet)
-                                unc_jets[f"JES_{jes_syst}{var}"]["pt"] = (
-                                    ak.values_astype(
-                                        ak.unflatten(
-                                            j[f"pt_JEC{jes_syst}{var}_JERnom"], nj
-                                        ),
-                                        np.float32,
-                                    )
-                                )
-                                unc_jets[f"JES_{jes_syst}{var}"]["mass"] = (
-                                    ak.values_astype(
-                                        ak.unflatten(
-                                            j[f"mass_JEC{jes_syst}{var}_JERnom"], nj
-                                        ),
-                                        np.float32,
-                                    )
-                                )
-
                                 unc_met[f"JES_{jes_syst}{var}"] = copy.copy(nocorrmet)
-                                unc_met[f"JES_{jes_syst}{var}"]["pt"] = (
-                                    ak.values_astype(
-                                        met_pt_JECvar_JERnom,
-                                        np.float32,
-                                    )
-                                )
-                                unc_met[f"JES_{jes_syst}{var}"]["phi"] = (
-                                    ak.values_astype(
-                                        met_phi_JECvar_JERnom,
-                                        np.float32,
-                                    )
-                                )
+                                unc_met[f"JES_{jes_syst}{var}"][
+                                    "pt"
+                                ] = met_pt_JECvar_JERnom
+                                unc_met[f"JES_{jes_syst}{var}"][
+                                    "phi"
+                                ] = met_phi_JECvar_JERnom
 
                     if jer_split_id in jer_split.keys():
                         for jer_bin_name in jer_split[jer_split_id]:
@@ -1192,33 +1142,61 @@ def apply_jerc_corrections(
                                     "Jet": jets[f"JER_{jer_bin_name}"]["up"],
                                     "MET": met[f"JER_{jer_bin_name}"]["up"],
                                 },
-                                f"CMS_res_j_{jer_bin_name}_{year[:4]}Up",
+                                f"CMS_res_j_{jer_bin_name}_{year}Up",
                             ),
                             (
                                 {
                                     "Jet": jets[f"JER_{jer_bin_name}"]["down"],
                                     "MET": met[f"JER_{jer_bin_name}"]["down"],
                                 },
-                                f"CMS_res_j_{jer_bin_name}_{year[:4]}Down",
+                                f"CMS_res_j_{jer_bin_name}_{year}Down",
                             ),
                         ]
+            # Validate the completed fields immediately before exporting shifts.
+            if jes_sources_id not in jes_sources:
+                raise ValueError(
+                    f"Unknown JES uncertainty prescription: {jes_sources_id}"
+                )
+            missing_jes_variations = []
+            for source in sorted(jes_sources[jes_sources_id]):
+                field = f"JES_{source}"
+                for name, collection in (("Jet", jets), ("MET", met)):
+                    if field not in collection.fields:
+                        missing_jes_variations.append(f"{name}.{field}")
+                        continue
+                    for direction in ("up", "down"):
+                        if direction not in collection[field].fields:
+                            missing_jes_variations.append(f"{name}.{field}.{direction}")
+            if missing_jes_variations:
+                raise RuntimeError(
+                    f"Missing JES variations for {dataset} ({year}), "
+                    f"prescription={jes_sources_id}: {missing_jes_variations}"
+                )
+
             if jes_sources_id in jes_sources.keys():
                 for jes_syst in jes_sources[jes_sources_id]:
                     if f"JES_{jes_syst}" in jets.fields:
+                        # Include the year for the total JES uncertainty.
+                        # Reduced sources already encode their correlation scheme
+                        # through their names.
+                        shift_name = f"CMS_scale_j_{jes_syst}"
+                        if jes_sources_id == "total":
+                            shift_name += f"_{year[:4]}"
+
                         shifts += [
                             (
                                 {
                                     "Jet": jets[f"JES_{jes_syst}"]["up"],
                                     "MET": met[f"JES_{jes_syst}"]["up"],
                                 },
-                                f"CMS_scale_j_{jes_syst}_{year[:4]}Up",
+                                f"{shift_name}Up",
                             ),
                             (
                                 {
                                     "Jet": jets[f"JES_{jes_syst}"]["down"],
                                     "MET": met[f"JES_{jes_syst}"]["down"],
                                 },
-                                f"CMS_scale_j_{jes_syst}_{year[:4]}Down",
+                                f"{shift_name}Down",
                             ),
                         ]
 
