@@ -1,4 +1,5 @@
 import gc
+import json
 import sys
 import yaml
 import glob
@@ -19,7 +20,6 @@ from analysis.filesets.utils import (
     get_datasets_map,
 )
 from analysis.workflows.config import WorkflowConfigBuilder
-from analysis.postprocess.condor_accumulator import accumulate_samples
 from analysis.postprocess.coffea_plotter import CoffeaPlotter
 from analysis.postprocess.coffea_postprocessor import get_results_report
 from analysis.postprocess.utils import (
@@ -33,6 +33,7 @@ from analysis.postprocess.utils import (
     uncertainty_table,
     build_systematic_summary,
 )
+from analysis.postprocess.condor import process_dataset_outputs
 
 
 def parse_arguments():
@@ -95,7 +96,7 @@ def parse_arguments():
         "--output_format",
         type=str,
         default="coffea",
-        choices=["coffea", "root"],
+        choices=["coffea", "parquet"],
         help="Format of output histograms",
     )
     parser.add_argument(
@@ -106,9 +107,7 @@ def parse_arguments():
         help="label for the output directory",
     )
     parser.add_argument("--blind", action="store_true", help="Blind data")
-    parser.add_argument(
-        "--eos", action="store_true", help="Enable reading outputs from /eos"
-    )
+    parser.set_defaults(eos=True)
     parser.add_argument(
         "--save",
         action="store_true",
@@ -121,12 +120,97 @@ def parse_arguments():
     parser.add_argument(
         "--submit",
         action="store_true",
-        help="Accumulate samples in parallel using HTCondor",
+        help=(
+            "Use asynchronous HTCondor jobs for dataset-level postprocessing. "
+            "Enabled by default for Parquet; optional for Coffea."
+        ),
+    )
+    parser.add_argument(
+        "--skipmerging",
+        action="store_true",
+        help="Reuse existing merged Parquet files (Parquet output only)",
+    )
+    parser.add_argument(
+        "--skipshifts",
+        action="store_true",
+        help="Skip object-shift Parquet variations (Parquet output only)",
+    )
+    parser.add_argument(
+        "--hist-batch-size",
+        type=int,
+        default=50000,
+        help="Parquet rows per batch in HTCondor workers",
+    )
+    parser.add_argument(
+        "--hist-test",
+        action="store_true",
+        help="Submit one test dataset into an isolated histogram test folder",
     )
     args = parser.parse_args()
-    if args.submit and (not args.postprocess or args.year in ("2016", "2022", "2023")):
+
+    combined_years = ("2016", "2022", "2023")
+    if args.hist_batch_size < 1:
+        parser.error("--hist-batch-size must be positive")
+    if (
+        args.output_format == "parquet"
+        and args.postprocess
+        and args.year not in combined_years
+    ):
+        args.submit = True
+    if args.submit and (not args.postprocess or args.year in combined_years):
         parser.error("--submit requires --postprocess and a single campaign")
+    if args.hist_test and (
+        not args.postprocess or args.year in combined_years or not args.submit
+    ):
+        parser.error("--hist-test requires distributed --postprocess on one campaign")
+    if args.output_format != "parquet" and (args.skipmerging or args.skipshifts):
+        parser.error("--skipmerging and --skipshifts apply only to Parquet")
     return args
+
+
+def get_process_sample_map(datasets: list[str], year: str) -> dict[str, list[str]]:
+    """map processes to their corresponding samples based on dataset config"""
+    dataset_configs = get_dataset_config(year)
+    process_sample_map = defaultdict(list)
+    for sample in datasets:
+        config = dataset_configs[sample]
+        process_sample_map[config["process"]].append(sample)
+    return dict(process_sample_map)
+
+
+def get_sample_name(filename: str, year: str) -> str:
+    """Resolve metadata files against YAML names, preserving numeric dataset endings.
+
+    submit.py writes X/X.coffea for a single job, and X/X_1.coffea,
+    X/X_2.coffea, ... for multiple jobs.  A name such as
+    DYJetsToLL_inclusive_50 must not be interpreted as a job index.
+    """
+    path = Path(filename)
+    config = get_dataset_config(year)
+    stem = path.stem
+    prefix = f"{year}_"
+    if stem.startswith(prefix):
+        stem = stem[len(prefix) :]
+
+    # The parent directory is the dataset name in the submit.py layout.
+    parent = path.parent.name
+    if parent in config and (
+        stem == parent
+        or (stem.startswith(parent + "_") and stem[len(parent) + 1 :].isdigit())
+    ):
+        return parent
+
+    # Exact YAML name takes precedence over interpreting _N as a batch index.
+    if stem in config:
+        return stem
+    candidates = [
+        dataset
+        for dataset in config
+        if stem.startswith(dataset + "_") and stem[len(dataset) + 1 :].isdigit()
+    ]
+    if candidates:
+        return max(candidates, key=len)
+    raise ValueError(f"Cannot identify dataset for metadata file {filename}")
 
 
 def load_year_histograms(year: str, output_dir: Path):
@@ -169,49 +253,90 @@ if __name__ == "__main__":
     if args.postprocess and (args.year not in ["2016", "2022", "2023"]):
         logging.info(f"Reading outputs from: {output_dir}")
 
+        # Find partition-level Coffea outputs, excluding derived cutflow
+        # and processed files to avoid counting them a second time.
+        logging.info("Loading dataset configuration for %s", args.year)
+        known_datasets = get_dataset_config(args.year)
+        logging.info("Discovering original Coffea metadata files in EOS...")
         output_files = [
-            i
-            for i in glob.glob(f"{output_dir}/*/*.coffea", recursive=True)
-            if not i.split("/")[-1].startswith("cutflow")
-        ]
-        process_samples_map = defaultdict(list)
-
-        samples_in_out = [
-            str(p).split("/")[-1] for p in output_dir.iterdir() if p.is_dir()
+            f
+            for f in glob.glob(f"{output_dir}/*/*.coffea", recursive=True)
+            if Path(f).parent.name in known_datasets
+            and not Path(f).stem.startswith("cutflow")
+            and not Path(f).stem.startswith("processed")
         ]
 
-        dataset_keys = [
-            key
-            for dataset_keys in workflow_config.datasets.values()
-            for key in dataset_keys
-        ]
-
-        for sample, config in get_dataset_config(args.year).items():
-            if sample in samples_in_out:
-                if config["key"] in dataset_keys:
-                    process_samples_map[config["process"]].append(sample)
-
-        # group output file paths by sample name
-        grouped_outputs = {}
-        for output_file in output_files:
-            sample_name = output_file.split("/")[-1].split(".coffea")[0]
-            if sample_name.rsplit("_")[-1].isdigit():
-                sample_name = "_".join(sample_name.rsplit("_")[:-1])
-            sample_name = sample_name.replace(f"{args.year}_", "")
-            if sample_name in grouped_outputs:
-                grouped_outputs[sample_name].append(output_file)
-            else:
-                grouped_outputs[sample_name] = [output_file]
-
-        # ---------------------------------------------------
-        # accumulate outputs by sample
-        # ---------------------------------------------------
-        print_header("Grouping outputs by sample")
-        outputs = accumulate_samples(
-            grouped_outputs,
-            output_dir=output_dir,
-            submit=args.submit,
+        # Associate each partition with its original sample, then determine
+        # which physics process each sample contributes to.
+        logging.info(
+            "Found %d original Coffea files; grouping by dataset...", len(output_files)
         )
+        grouped_outputs = defaultdict(list)
+        for output_file in output_files:
+            sample_name = get_sample_name(output_file, args.year)
+            grouped_outputs[sample_name].append(output_file)
+
+        if not grouped_outputs:
+            raise FileNotFoundError(
+                f"No partition-level .coffea files found under {output_dir}. "
+                "Check that the production outputs exist in EOS."
+            )
+        logging.info(
+            "Identified %d datasets; building physics process map...",
+            len(grouped_outputs),
+        )
+        process_samples_map = get_process_sample_map(grouped_outputs.keys(), args.year)
+
+        # ===================================================
+        # Dataset-level histogram processing:
+        # - Parquet: merge event-level files and fill histograms.
+        # - Coffea: accumulate existing histograms.
+        # ===================================================
+        if args.output_format == "parquet":
+            print_header("Parquet merging and histogram filling by dataset")
+        else:
+            print_header("Histogram accumulation by dataset")
+
+        if args.submit:
+            # Distributed dataset-level processing using HTCondor.
+            outputs = process_dataset_outputs(
+                grouped_outputs,
+                output_dir,
+                args.workflow,
+                args.year,
+                categories,
+                output_format=args.output_format,
+                label=args.label,
+                skipshifts=args.skipshifts,
+                skipmerging=args.skipmerging,
+                batch_size=args.hist_batch_size,
+                test=args.hist_test,
+            )
+
+        elif args.output_format == "coffea":
+            # Local accumulation of original Coffea outputs.
+            logging.info("Execution mode: local")
+            outputs = {}
+            for sample, coffea_files in grouped_outputs.items():
+                logging.info(f"Processing {sample}")
+                for coffea_file in coffea_files:
+                    output = load(coffea_file)
+                    if output:
+                        if sample not in outputs:
+                            outputs[sample] = output
+                        else:
+                            outputs[sample] = accumulate([outputs[sample], output])
+        else:
+            raise ValueError("Parquet postprocessing requires HTCondor.")
+
+        if not outputs:
+            sys.exit(0)
+
+        # All entries in outputs now have the same schema:
+        # {"histograms": unscaled_histograms, "metadata": accumulated_metadata}.
+        # The following physics postprocessing is format- and executor-agnostic.
+        process_samples_map = get_process_sample_map(outputs.keys(), args.year)
+        print_header("Histogram normalization and grouping by physics process")
 
         # ---------------------------------------------------
         # scale histograms and cutflow to lumi-xsec
@@ -295,10 +420,16 @@ if __name__ == "__main__":
                             scaled_histograms[sample]
                         )
 
-                save(
-                    accumulate(scale_histograms_by_key[dataset_key]),
-                    f"{output_dir}/{dataset_key}.coffea",
-                )
+                if scale_histograms_by_key[dataset_key]:
+                    save(
+                        accumulate(scale_histograms_by_key[dataset_key]),
+                        f"{output_dir}/{dataset_key}.coffea",
+                    )
+                else:
+                    logging.warning(
+                        "Skipping dataset key %s: no available histogram outputs",
+                        dataset_key,
+                    )
 
         # ---------------------------------------------------
         # group histograms and cutflow by process

@@ -448,17 +448,40 @@ The actual chunk size can differ when aligned to ROOT clusters. Tests print meta
 
 ## Submit Condor jobs
 
-Run all datasets selected by a workflow:
+Choose the production output format with `--output_format`:
+
+| Format | Production output | Postprocessing |
+| --- | --- | --- |
+| `coffea` (default) | Histograms and normalization metadata in `.coffea` files. | Local or distributed histogram accumulation. |
+| `parquet` | Selected event variables and weights in Parquet files, with accompanying `.coffea` metadata files. | Distributed Parquet merging and histogram filling. |
+
+### Run all datasets selected by a workflow
+
+Produce Coffea histograms:
 
 ```bash
-python3 runner.py --workflow ztomumu --year 2022preEE --submit --eos
+python3 runner.py --workflow ztomumu --year 2022preEE --output_format coffea --submit --eos
 ```
 
-Run a specific dataset:
+Produce event-level Parquet files:
 
 ```bash
-python3 submit_condor.py --workflow ztomumu --dataset DYJetsToLL_inclusive_50 --year 2022preEE --submit --eos
+python3 runner.py --workflow ztomumu --year 2022preEE --output_format parquet --submit --eos
 ```
+
+### Run a specific dataset
+
+```bash
+# Coffea output
+python3 submit_condor.py --workflow ztomumu --dataset DYJetsToLL_inclusive_50 --year 2022preEE --output_format coffea --submit --eos
+
+# Parquet output
+python3 submit_condor.py --workflow ztomumu --dataset DYJetsToLL_inclusive_50 --year 2022preEE --output_format parquet --submit --eos
+```
+
+For Parquet production, nominal files contain selected variables and event weights, including configured weight variations. When `apply_obj_syst: true` is enabled in the workflow, object systematic variations are produced separately for MC. Keep the accompanying original Coffea files: their generator sum of weights and cutflow metadata are required for postprocessing.
+
+Use separate output labels or directories when producing both formats for the same workflow and campaign to avoid mixing outputs. Select the corresponding `--output_format` when running [`run_postprocess.py`](run_postprocess.py), as described in [Postprocessing](#postprocessing).
 
 Use `--das` for DAS discovery or `--rucio` for the default Rucio discovery, `--global` to use the global XRootD redirector, and `--eos` to store outputs on EOS. The executor determines the resource requests automatically: iterative jobs request one CPU and 3000 MB; futures jobs request four CPUs and 12000 MB. Bad files are not silently skipped. The batch wrapper initializes LCG_110.
 
@@ -476,58 +499,108 @@ The status script identifies missing outputs and supports resubmission, executor
 
 ## Postprocessing
 
-The current [`run_postprocess.py`](run_postprocess.py) postprocesses histogram-based `.coffea` outputs. Parquet production is supported by the processor, but this script does not yet convert event-level Parquet outputs into histograms.
+[`run_postprocess.py`](run_postprocess.py) supports both histogram-based Coffea outputs and event-level Parquet outputs. Select the format used during production with `--output_format coffea` (default) or `--output_format parquet`. EOS is the default output location.
 
-### Local accumulation
+Postprocessing consists of two stages: dataset-level accumulation or histogram filling, followed by luminosity normalization and grouping by physics process. Distributed processing is managed by [`condor.py`](analysis/postprocess/condor.py).
 
-```bash
-python3 run_postprocess.py --workflow ztomumu --year 2022preEE --postprocess --save --plot --log --eos
-```
+### Coffea: local accumulation
 
-### Parallel accumulation with HTCondor
+Accumulate the original histogram and metadata outputs locally:
 
 ```bash
-python3 run_postprocess.py --workflow ztomumu --year 2022preEE --postprocess --submit --save --plot --log --eos
+python3 run_postprocess.py --workflow ztomumu --year 2022preEE --output_format coffea --postprocess --save --plot --log --eos
 ```
 
-`--submit` parallelizes the accumulation of `.coffea` files by dataset using [`condor_accumulator.py`](analysis/postprocess/condor_accumulator.py). The main process waits for the workers, loads the accumulated outputs and performs the usual normalization and plotting. Workers request four CPUs and 12000 MB, and require access to the repository, input/output paths and a valid grid proxy. Intermediate files and logs are stored under `.condor_accumulation/` in the output directory. Failed or unreadable inputs are reported rather than silently discarded. Original input files are retained.
+This preserves the original local Coffea workflow and does not submit HTCondor jobs.
+
+### Coffea: distributed accumulation
+
+Use `--submit` to accumulate the original Coffea outputs in parallel, with one HTCondor job per dataset requiring processing:
+
+```bash
+python3 run_postprocess.py --workflow ztomumu --year 2022preEE --output_format coffea --postprocess --submit --save --plot --log --eos
+```
+
+### Parquet: distributed merging and histogram filling
+
+```bash
+python3 run_postprocess.py --workflow ztomumu --year 2022preEE --output_format parquet --postprocess --plot --log --report --eos
+```
+
+For single-campaign Parquet postprocessing, HTCondor submission is enabled automatically; specifying `--submit` explicitly is also supported. Each dataset job:
+
+1. Merges nominal Parquet shards by category and shifted shards by systematic variation and category, when required.
+2. Reads the merged Parquets in batches and fills individual histograms using the workflow histogram configuration.
+3. Fills nominal and weight systematic histograms from nominal Parquets and object systematic histograms from shifted Parquets. Weight variations are total alternative event weights, not ratios; object shifts use their stored nominal event weight.
+4. Accumulates normalization metadata from the original Coffea files and saves the unnormalized dataset histograms and metadata.
+
+Incremental merging and batch-based filling avoid loading an entire dataset into memory. The original Coffea metadata files must be retained, including for Parquet productions: the generator sum of weights used for normalization must not be reconstructed from selected Parquet events.
+
+Datasets without nominal Parquet shards are treated as empty nominal selections, with a warning. Verify production completeness and the corresponding cutflows before accepting these datasets as genuinely empty.
+
+#### Parquet options
+
+| Option | Description |
+| --- | --- |
+| `--skipmerging` | Reuse existing valid, up-to-date merged Parquets without merging again. Missing or outdated merged inputs must be recovered before their dataset histograms can be rebuilt in this mode. |
+| `--skipshifts` | Exclude object systematic variations while retaining nominal histograms and weight systematic variations. Does not delete existing shifted Parquets. |
+| `--hist-batch-size` | Number of rows per batch for Parquet processing (default: 50000). |
+
+The options can be combined. For example, to refill histograms without object shifts using existing merged nominal Parquets:
+
+```bash
+python3 run_postprocess.py --workflow ztomumu --year 2022preEE --output_format parquet --postprocess --skipmerging --skipshifts --log --report
+```
+
+To restore the full systematic inventory without merging again:
+
+```bash
+python3 run_postprocess.py --workflow ztomumu --year 2022preEE --output_format parquet --postprocess --skipmerging --plot --log --report
+```
+
+If no shifted inputs are discovered, object shifts are automatically skipped. Check that this is consistent with the production configuration.
+
+### Distributed execution and recovery
+
+Distributed Coffea and Parquet postprocessing share the same execution model:
+
+1. Discover original inputs and validate existing merged Parquets (when applicable) and dataset histogram outputs in EOS.
+2. Ask whether to submit jobs for missing, incompatible or outdated outputs. Submission is asynchronous; the main process does not wait for all jobs to finish.
+3. Validate available outputs again and ask whether to proceed with normalization and process grouping. If no valid dataset histograms exist, the invocation exits without normalization.
+4. Rerun the same command after jobs finish to collect the results. Valid outputs can be reused; missing or outdated datasets can be recovered independently.
+
+Workers request four CPUs and 12000 MB, use the `longlunch` job flavour and initialize LCG_110. They require access to the repository and input/output paths. A grid proxy is not requested by these postprocessing jobs for personal EOS outputs; remote NanoAOD production has separate access requirements.
+
+Use `condor_q` and the worker logs to monitor jobs. Output availability is determined from EOS files rather than the Condor queue or history. Avoid submitting duplicate jobs while a previous submission is still running.
+
+The output directory contains the following intermediate and final files (the `nominal` and `shifts` directories apply to Parquet):
+
+```text
+<output_dir>/
+  nominal/<category>/<dataset>.parquet
+  shifts/<variation>/<category>/<dataset>.parquet
+  histograms/<dataset>.coffea
+  <year>_processed_histograms.coffea
+```
+
+HTCondor manifests, submission files and logs are stored separately in the repository on AFS, under `condor/postprocess/<workflow>/[<label>/]<year>/<run_id>/` and `condor/logs/postprocess/<workflow>/[<label>/]<year>/<run_id>/`. Original production outputs are retained.
+
+**Partial results and reuse:** normalization can proceed with only the currently valid datasets if explicitly approved. Partial results are not a complete physics prediction. The canonical final histogram file is overwritten by subsequent normalization, and dataset histogram caches are reused or replaced according to their validity and shift configuration. Save separate copies before comparing different configurations or partial and complete results. Keep inputs and workflow configuration fixed during comparisons; output validation is not a substitute for checking production completeness or physics correctness.
 
 ### Normalization and grouping
 
-The postprocessor accumulates each dataset, scales MC histograms and cutflows using its configured cross section and generator sum of weights, and then combines samples by `process`. Data are not luminosity-scaled. With `--save`, individual and grouped histograms are saved for reuse.
+Both formats use the same normalization and process grouping stage. MC histograms and cutflows are scaled using the configured cross section and the original generator sum of weights, then datasets are combined by `process`. Data are not luminosity-scaled.
 
 $$w = \frac{\mathcal{L}\sigma}{\sum w_{\mathrm{gen}}}.$$
 
-Use `--kfactor` to multiply the configured cross section by the optional dataset k-factor. Datasets without a k-factor retain their original cross section. Cross sections for statistical extensions must be configured consistently with the independent dataset normalization.
+The final grouped histograms are saved as `<year>_processed_histograms.coffea`; `--save` additionally saves intermediate normalized histograms for reuse. Use `--kfactor` to multiply the configured cross section by the optional dataset k-factor. Datasets without a k-factor retain their original cross section. Cross sections for statistical extensions must be configured consistently with independent dataset normalization.
 
 ### Combine campaigns and plot
 
-First postprocess and save both constituent campaigns. Then run, for example:
+First postprocess both constituent campaigns using consistent configurations. Then run, for example:
 
 ```bash
 python3 run_postprocess.py --workflow ztomumu --year 2022 --postprocess --save --plot --log --eos
 ```
 
-Combined years `2016`, `2022` and `2023` use the saved campaign results. `--submit` is only available for single campaigns with `--postprocess`. Use the same workflow, output label and k-factor convention across campaigns. Use `--report` for the results report, `--blind` to hide data, `--no_ratio` to disable ratio plots, and `--extension png` for PNG plots (PDF is the default). Results are written to the corresponding output directory.
-
-## Code style
-
-Python code is formatted with [Black](https://github.com/psf/black). From the repository root, install Black in an appropriate Python environment if necessary:
-
-```bash
-python3 -m pip install --user black
-```
-
-Format all tracked Python files, including newly staged scripts, without touching untracked local files:
-
-```bash
-git ls-files -z -- '*.py' | xargs -0 -r python3 -m black
-```
-
-Check formatting without modifying files:
-
-```bash
-git ls-files -z -- '*.py' | xargs -0 -r python3 -m black --check
-```
-
-Review and stage the formatting changes before committing. Do not use a blanket `git add .` if local test outputs or diagnostics are present.
+Combined years `2016`, `2022` and `2023` use the saved campaign results. `--submit` is only available for single campaigns with `--postprocess`. Use the same workflow, output label, histogram layout, systematic configuration and k-factor convention across campaigns. Use `--report` for the results report, `--blind` to hide data, `--no_ratio` to disable ratio plots, and `--extension png` for PNG plots (PDF is the default). Results are written to the corresponding output directory.
