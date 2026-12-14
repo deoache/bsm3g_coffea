@@ -72,11 +72,14 @@ class ObjectSelector:
         self.objects[obj_name] = select_dileptons(self.objects, "electrons")
 
     def select_met(self, obj_name):
-        if self.run == "2":
-            met = self.events.MET
-        else:
-            met = self.events.PuppiMET
-        self.objects[obj_name] = met
+        """
+        Select the corrected MET collection.
+
+        The object corrections manager stores the corrected
+        PF MET (Run 2) or PUPPI MET (Run 3) in events.MET,
+        including the corresponding systematic variation.
+        """
+        self.objects[obj_name] = self.events.MET
 
     def select_dimuons_qcd(self, obj_name):
         if "muons" not in self.objects:
@@ -121,10 +124,7 @@ class ObjectSelector:
             with_name="Momentum2D",
             behavior=vector.backends.awkward.behavior,
         )
-        if self.run == "2":
-            met = self.events.MET
-        else:
-            met = self.events.PuppiMET
+        met = self.events.MET
         met2D = ak.zip(
             {
                 "pt": met.pt,
